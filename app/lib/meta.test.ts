@@ -46,6 +46,18 @@ describe('pageMeta', () => {
       property: 'og:image:alt',
       content: DEFAULT_OG_IMAGE_ALT,
     });
+    assert.deepEqual(getProperty(homeTags, 'og:image:type'), {
+      property: 'og:image:type',
+      content: 'image/png',
+    });
+    assert.deepEqual(getProperty(homeTags, 'og:image:width'), {
+      property: 'og:image:width',
+      content: '1200',
+    });
+    assert.deepEqual(getProperty(homeTags, 'og:image:height'), {
+      property: 'og:image:height',
+      content: '630',
+    });
     assert.deepEqual(getName(homeTags, 'twitter:image'), {
       name: 'twitter:image',
       content: 'https://ginzhou.song-zh.com/og-default.png',
@@ -80,6 +92,18 @@ describe('pageMeta', () => {
       property: 'og:image',
       content: 'https://ginzhou.song-zh.com/og-default.png',
     });
+    assert.deepEqual(getProperty(postTags, 'og:image:type'), {
+      property: 'og:image:type',
+      content: 'image/png',
+    });
+    assert.deepEqual(getProperty(postTags, 'og:image:width'), {
+      property: 'og:image:width',
+      content: '1200',
+    });
+    assert.deepEqual(getProperty(postTags, 'og:image:height'), {
+      property: 'og:image:height',
+      content: '630',
+    });
     assert.deepEqual(getName(postTags, 'twitter:image'), {
       name: 'twitter:image',
       content: 'https://ginzhou.song-zh.com/og-default.png',
@@ -105,6 +129,12 @@ describe('pageMeta', () => {
       property: 'og:image:alt',
       content: '春日封面图',
     });
+    assert.deepEqual(getProperty(relativeTags, 'og:image:type'), {
+      property: 'og:image:type',
+      content: 'image/png',
+    });
+    assert.equal(getProperty(relativeTags, 'og:image:width'), undefined);
+    assert.equal(getProperty(relativeTags, 'og:image:height'), undefined);
     assert.deepEqual(getName(relativeTags, 'twitter:image'), {
       name: 'twitter:image',
       content: 'https://ginzhou.song-zh.com/p/spring-notes/cover.png',
@@ -125,39 +155,84 @@ describe('pageMeta', () => {
       author: '青轴',
       path: '/p/letter',
       type: 'article',
-      image: 'https://cdn.example.com/cover.png',
+      image: 'https://cdn.example.com/cover.jpg',
     });
     assert.deepEqual(getProperty(absoluteTags, 'og:image'), {
       property: 'og:image',
-      content: 'https://cdn.example.com/cover.png',
+      content: 'https://cdn.example.com/cover.jpg',
     });
     assert.deepEqual(getProperty(absoluteTags, 'og:image:alt'), {
       property: 'og:image:alt',
       content: '远方来信 - 青轴志',
     });
+    assert.deepEqual(getProperty(absoluteTags, 'og:image:type'), {
+      property: 'og:image:type',
+      content: 'image/jpeg',
+    });
+    assert.equal(getProperty(absoluteTags, 'og:image:width'), undefined);
+    assert.equal(getProperty(absoluteTags, 'og:image:height'), undefined);
     assert.deepEqual(getName(absoluteTags, 'twitter:image'), {
       name: 'twitter:image',
-      content: 'https://cdn.example.com/cover.png',
+      content: 'https://cdn.example.com/cover.jpg',
     });
     assert.deepEqual(getName(absoluteTags, 'twitter:image:alt'), {
       name: 'twitter:image:alt',
       content: '远方来信 - 青轴志',
     });
+
+    const unknownExtTags = pageMeta({
+      title: '无后缀封面 - 青轴志',
+      description: '示例摘要',
+      siteName: '青轴志',
+      author: '青轴',
+      path: '/p/unknown',
+      type: 'article',
+      image: 'https://cdn.example.com/images/cover?w=800',
+    });
+    assert.equal(getProperty(unknownExtTags, 'og:image:type'), undefined);
+    assert.equal(getProperty(unknownExtTags, 'og:image:width'), undefined);
+    assert.equal(getProperty(unknownExtTags, 'og:image:height'), undefined);
+
+    const explicitMetaTags = pageMeta({
+      title: '显式尺寸封面 - 青轴志',
+      description: '示例摘要',
+      siteName: '青轴志',
+      author: '青轴',
+      path: '/p/explicit',
+      type: 'article',
+      image: 'https://cdn.example.com/images/cover',
+      imageType: 'image/webp',
+      imageWidth: 1600,
+      imageHeight: 900,
+    });
+    assert.deepEqual(getProperty(explicitMetaTags, 'og:image:type'), {
+      property: 'og:image:type',
+      content: 'image/webp',
+    });
+    assert.deepEqual(getProperty(explicitMetaTags, 'og:image:width'), {
+      property: 'og:image:width',
+      content: '1600',
+    });
+    assert.deepEqual(getProperty(explicitMetaTags, 'og:image:height'), {
+      property: 'og:image:height',
+      content: '900',
+    });
   });
 
-  it('preserves noindex for 404 pages and noindex sites', () => {
+  it('preserves noindex and omits canonical and og:url for 404 pages', () => {
     const notFoundTags = pageMeta({
       title: '404 页面未找到 - 青轴志',
       description: '请求的页面不存在。',
       siteName: '青轴志',
       author: '青轴',
-      path: '/404',
       index: false,
     });
     assert.deepEqual(getName(notFoundTags, 'robots'), {
       name: 'robots',
       content: NOINDEX_ROBOTS,
     });
+    assert.equal(getCanonical(notFoundTags), undefined);
+    assert.equal(getProperty(notFoundTags, 'og:url'), undefined);
     assert.equal(robotsContent(true, true), NOINDEX_ROBOTS);
   });
 });

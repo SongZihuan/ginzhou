@@ -1,5 +1,5 @@
 /**
- * Generates sitemap.xml, robots.txt, and RSS 2.0 feed.xml at buildEnd.
+ * Generates sitemap.xml, robots.txt, llms.txt, and RSS 2.0 feed.xml at buildEnd.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -122,6 +122,45 @@ export function rssXml(
   ].join('\n');
 }
 
+export function llmsTxt(
+  baseUrl: string,
+  site: SiteConfig,
+  posts: readonly PostSummary[],
+): string {
+  const sorted = posts.toSorted((left, right) => {
+    const dateDiff = right.publishedAt.localeCompare(left.publishedAt);
+    return dateDiff !== 0 ? dateDiff : left.slug.localeCompare(right.slug);
+  });
+  const lines = [
+    `# ${site.name}`,
+    '',
+    `> ${site.tagline}`,
+    '',
+    site.description,
+    '',
+    '## 站点',
+    '',
+    `- [首页](${baseUrl}/)`,
+    `- [RSS](${baseUrl}/feed.xml)`,
+    '',
+    '## 文章',
+  ];
+  if (sorted.length > 0) {
+    lines.push('');
+    for (const post of sorted) {
+      const meta = [post.category, post.publishedAt]
+        .filter(Boolean)
+        .join(' · ');
+      const desc = post.description.replace(/\s+/g, ' ').trim();
+      lines.push(
+        `- [${post.title}](${baseUrl}/p/${post.slug})（${meta}）：${desc}`,
+      );
+    }
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
 export function writeSeoAndFeedFiles(options: {
   readonly rootDir: string;
   readonly clientDir: string;
@@ -148,6 +187,11 @@ export function writeSeoAndFeedFiles(options: {
   writeFileSync(
     join(options.clientDir, 'robots.txt'),
     robotsTxt(options.baseUrl, options.noindex),
+    'utf8',
+  );
+  writeFileSync(
+    join(options.clientDir, 'llms.txt'),
+    llmsTxt(options.baseUrl, site, summaries),
     'utf8',
   );
   writeFileSync(

@@ -1,4 +1,5 @@
 import type { CompiledPost, SiteConfig } from '../../scripts/content/types.ts';
+import { DEFAULT_OG_IMAGE } from './meta.ts';
 import { absoluteUrl, canonical } from './site-url.ts';
 
 export type JsonLdDocument = Readonly<Record<string, unknown>>;
@@ -38,6 +39,7 @@ export function articleStructuredData(
 ): JsonLdDocument {
   const homeUrl = canonical('/');
   const articleUrl = canonical(`/p/${post.slug}`);
+  const cover = post.cover?.trim();
   return {
     '@context': SCHEMA_CONTEXT,
     '@type': 'Article',
@@ -51,7 +53,7 @@ export function articleStructuredData(
     inLanguage: site.language,
     datePublished: post.publishedAt,
     dateModified: post.updatedAt ?? post.publishedAt,
-    ...(post.cover ? { image: absoluteUrl(post.cover) } : {}),
+    image: absoluteUrl(cover || DEFAULT_OG_IMAGE),
     author: {
       '@type': 'Person',
       '@id': `${homeUrl}#person`,

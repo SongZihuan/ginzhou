@@ -8,7 +8,7 @@ import type { CompiledPost, SiteConfig } from '../content/types.ts';
 import { contentHashedAsset, headersFile } from './headers.ts';
 import { externalizeInlineScripts } from './inline-scripts.ts';
 import { redirectsFile } from './redirects.ts';
-import { robotsTxt, rssXml, sitemapXml } from './seo-files.ts';
+import { llmsTxt, robotsTxt, rssXml, sitemapXml } from './seo-files.ts';
 import { parseSiteUrl, readSiteConfigFromGenerated } from './site-url.ts';
 
 const sampleSite: SiteConfig = {
@@ -90,6 +90,53 @@ describe('build utils', () => {
     assert.ok(aliasPos >= 0 && wildPos > aliasPos);
   });
 
+  it('generates llms.txt with site info, RSS, and posts sorted descending', () => {
+    const olderPost: CompiledPost = {
+      ...samplePost,
+      slug: 'older-note',
+      title: '旧日随笔',
+      category: undefined,
+      description: '一条跨行的\n  旧简介。',
+      publishedAt: '2026-01-15',
+    };
+    const newerPost: CompiledPost = {
+      ...samplePost,
+      slug: 'newer-note',
+      title: '春日新篇',
+      category: '散文',
+      description: '最新文章简介。',
+      publishedAt: '2026-12-25',
+    };
+    const text = llmsTxt('https://preview.example.com', sampleSite, [
+      olderPost,
+      newerPost,
+    ]);
+    assert.equal(
+      text,
+      [
+        '# 青轴志',
+        '',
+        '> 深度 源於廣納',
+        '',
+        '个人随笔',
+        '',
+        '## 站点',
+        '',
+        '- [首页](https://preview.example.com/)',
+        '- [RSS](https://preview.example.com/feed.xml)',
+        '',
+        '## 文章',
+        '',
+        '- [春日新篇](https://preview.example.com/p/newer-note)（散文 · 2026-12-25）：最新文章简介。',
+        '- [旧日随笔](https://preview.example.com/p/older-note)（2026-01-15）：一条跨行的 旧简介。',
+        '',
+      ].join('\n'),
+    );
+    const emptyText = llmsTxt('https://example.com', sampleSite, []);
+    assert.doesNotMatch(emptyText, /\n\n\n/);
+    assert.ok(emptyText.endsWith('## 文章\n'));
+  });
+
   it('validates content-hashed assets and emits immutable headers', () => {
     assert.equal(contentHashedAsset('/_h/app-a1B2c3D4.js'), true);
     assert.equal(contentHashedAsset('/_h/inline-AbCd1234.js'), true);
@@ -98,6 +145,9 @@ describe('build utils', () => {
     assert.match(headers, /script-src 'self'/);
     assert.match(headers, /immutable/);
     assert.match(headers, /application\/rss\+xml/);
+    assert.ok(
+      headers.includes('/llms.txt\n  Content-Type: text/plain; charset=utf-8'),
+    );
   });
 
   it('externalizes inline scripts and strips async on module scripts', () => {

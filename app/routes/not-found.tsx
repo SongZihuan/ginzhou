@@ -17,7 +17,6 @@ export function meta({ loaderData }: Route.MetaArgs) {
     description: '请求的页面不存在。',
     siteName,
     author,
-    path: '/404',
     index: false,
   });
 }
