@@ -3,11 +3,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import type { CompiledPost, SiteConfig } from '../content/types.ts';
 import { contentHashedAsset, headersFile } from './headers.ts';
 import { externalizeInlineScripts } from './inline-scripts.ts';
 import { redirectsFile } from './redirects.ts';
 import { robotsTxt, rssXml, sitemapXml } from './seo-files.ts';
+import { parseSiteUrl, readSiteConfigFromGenerated } from './site-url.ts';
 
 const sampleSite: SiteConfig = {
   name: '青轴志',
@@ -58,6 +60,27 @@ describe('build utils', () => {
     const feed = rssXml('https://example.com', sampleSite, [samplePost]);
     assert.match(feed, /\]\]\]\]><!\[CDATA\[>/);
     assert.match(feed, /src="https:\/\/example\.com\/p\/spring-notes\/a\.png"/);
+  });
+
+  it('points robots, sitemap, and feed to production domain', () => {
+    const rootDir = fileURLToPath(new URL('../..', import.meta.url));
+    const site = readSiteConfigFromGenerated(rootDir);
+    const resolvedUrl = parseSiteUrl(undefined, site.url);
+    assert.equal(resolvedUrl, 'https://ginzhou.song-zh.com');
+
+    assert.equal(
+      robotsTxt(resolvedUrl, false),
+      'User-agent: *\nAllow: /\n\nSitemap: https://ginzhou.song-zh.com/sitemap.xml\n',
+    );
+    const map = sitemapXml(resolvedUrl, [samplePost]);
+    assert.match(map, /<loc>https:\/\/ginzhou\.song-zh\.com\/<\/loc>/);
+    assert.match(
+      map,
+      /<loc>https:\/\/ginzhou\.song-zh\.com\/p\/spring-notes<\/loc>/,
+    );
+    const feed = rssXml(resolvedUrl, site, [samplePost]);
+    assert.match(feed, /<link>https:\/\/ginzhou\.song-zh\.com\/<\/link>/);
+    assert.match(feed, /href="https:\/\/ginzhou\.song-zh\.com\/feed\.xml"/);
   });
 
   it('places alias redirects before wildcard rules', () => {
