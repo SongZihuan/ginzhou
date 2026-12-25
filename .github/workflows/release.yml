@@ -32,14 +32,20 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: 确认 tag 提交属于 origin/main
+          # 锁定触发本次发布的提交，避免 tag 在触发后被移动时检出到另一个提交。
+          ref: ${{ github.sha }}
+      - name: 确认触发提交属于 origin/main
         run: |
-          commit="$(git rev-parse "${GITHUB_REF_NAME}^{commit}")"
-          if ! git merge-base --is-ancestor "$commit" origin/main; then
-            echo "::error::tag ${GITHUB_REF_NAME} 指向的提交 ${commit} 不在 origin/main 历史上"
+          tag_commit="$(git rev-parse "${GITHUB_REF_NAME}^{commit}")"
+          if [ "$tag_commit" != "$GITHUB_SHA" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} 当前指向 ${tag_commit}，与触发本次发布的提交 ${GITHUB_SHA} 不一致"
             exit 1
           fi
-          echo "tag ${GITHUB_REF_NAME} 指向 ${commit}，在 origin/main 历史上"
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::触发本次发布的提交 ${GITHUB_SHA} 不在 origin/main 历史上"
+            exit 1
+          fi
+          echo "tag ${GITHUB_REF_NAME} 与触发提交 ${GITHUB_SHA} 一致，且在 origin/main 历史上"
 
   test:
     name: 代码检查和测试
@@ -57,6 +63,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # 与校验门禁使用同一触发提交，避免 tag 移动后部署到另一个提交。
+          ref: ${{ github.sha }}
       - name: 设置 pnpm
         uses: pnpm/action-setup@v6
       - name: 设置 Node.js
