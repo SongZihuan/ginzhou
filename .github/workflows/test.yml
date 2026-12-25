@@ -29,6 +29,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # 锁定触发提交。发布流程复用本工作流时，避免 tag 被移动后测到另一个提交。
+          ref: ${{ github.sha }}
       - name: 设置 pnpm
         uses: pnpm/action-setup@v6
       - name: 设置 Node.js
