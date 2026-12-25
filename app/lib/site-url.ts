@@ -4,7 +4,7 @@ declare const __SITE_NOINDEX__: boolean | undefined;
 export const siteUrl: string =
   typeof __SITE_URL__ === 'string'
     ? __SITE_URL__
-    : 'https://ginzhou.example.com';
+    : 'https://ginzhou.song-zh.com';
 
 export const siteNoindex: boolean =
   typeof __SITE_NOINDEX__ === 'boolean' ? __SITE_NOINDEX__ : false;

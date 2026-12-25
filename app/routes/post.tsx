@@ -56,6 +56,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
     path: `/p/${post.slug}`,
     type: 'article',
     image: post.cover,
+    imageAlt: post.cover ? (post.coverAlt ?? post.title) : undefined,
     publishedTime: post.publishedAt,
     modifiedTime: post.updatedAt ?? post.publishedAt,
     structuredData: loaderData.structuredData,
