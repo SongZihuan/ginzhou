@@ -4,6 +4,7 @@
   "theme_color": "#fafafa",
   "background_color": "#fafafa",
   "display": "standalone",
+  "start_url": "/",
   "icons": [
     {
       "src": "/icon-192.png",
