@@ -1,0 +1,50 @@
+{
+  "name": "ginzhou",
+  "version": "0.1.0",
+  "private": true,
+  "description": "青轴志 - 深度 源於廣納",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.23.0",
+  "scripts": {
+    "content:build": "node scripts/build-content.ts",
+    "typegen": "react-router typegen",
+    "predev": "pnpm run content:build",
+    "dev": "react-router dev --mode development",
+    "prebuild": "pnpm run content:build",
+    "build": "react-router build",
+    "preview": "wrangler dev",
+    "test": "pnpm run content:build && node --test \"scripts/**/*.test.ts\" \"app/**/*.test.ts\"",
+    "pretypecheck": "pnpm run content:build && pnpm run typegen",
+    "typecheck:app": "tsc --noEmit -p tsconfig.json",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
+    "typecheck": "run-s -ln typecheck:*",
+    "biome": "biome check .",
+    "biome:fix": "biome check --write .",
+    "deploy:dry-run": "wrangler deploy --dry-run",
+    "check": "run-s -ln biome typecheck",
+    "verify": "run-s -ln check test build deploy:dry-run"
+  },
+  "dependencies": {
+    "@fontsource/roboto-mono": "^5",
+    "react": "^19",
+    "react-dom": "^19",
+    "react-router": "^8"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.7",
+    "@react-router/dev": "^8",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "highlight.js": "^11.13.0",
+    "marked": "^18.4.2",
+    "npm-run-all2": "^9.1.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.3.8",
+    "wrangler": "^4.164.0",
+    "yaml": "^2.9.1"
+  }
+}

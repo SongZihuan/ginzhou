@@ -1,0 +1,23 @@
+# runtime
+node_modules/
+/build/
+.react-router/
+.generated/
+.wrangler/
+public/p/
+.pnpm-store
+
+# env
+.env
+.env.*
+!.env.example
+
+# logs & tmp
+*.log
+*.tmp
+
+# editors
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+.DS_Store

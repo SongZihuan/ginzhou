@@ -1,0 +1,16 @@
+name: 青轴志
+tagline: 深度 源於廣納
+description: 深度 源於廣納。青轴的个人写作与长文随笔。
+author: 青轴
+url: https://ginzhou.example.com
+startYear: 2026
+language: zh-CN
+nav:
+  - label: 首页
+    to: /
+  - label: 代码小桓
+    href: https://song-zh.com
+  - label: X (Twitter)
+    href: https://x.com/songzihuan0630
+footer:
+  copyright: 青轴
