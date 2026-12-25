@@ -1,7 +1,7 @@
 ---
 title: 斯诺克
 subtitle: "Snooker: A Geometry of Longing"
-category: 小说
+category: 散文
 description: 感情是一张绿色的台尼。我俯身其上，认真地瞄准，击出以为能掌控全局的一杆。
 publishedAt: 2026-01-15
 aliases:
