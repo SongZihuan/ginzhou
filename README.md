@@ -46,8 +46,8 @@ aliases: # 可选：旧链接 301 重定向到 /p/<slug>
 
 ## Cloudflare 部署
 
-`wrangler.jsonc` 使用纯静态资源托管（无 `main` 脚本）。绑定正式域名时，取消
-`wrangler.jsonc` 中 `routes` 的注释并填入域名。
+`wrangler.jsonc` 使用纯静态资源托管（无 `main` 脚本）。`routes`
+已配置并启用正式域名 `ginzhou.song-zh.com`。
 
 支持构建期环境变量：
 
@@ -57,8 +57,26 @@ aliases: # 可选：旧链接 301 重定向到 /p/<slug>
 - `SITE_NOINDEX`：设为 `1` 或 `true` 时（适合预览环境），全部页面输出
   `noindex`，`robots.txt` 设为 `Disallow: /`。
 
-部署命令：
+发布由 GitHub Actions 完成，不需要在本地手动部署：
+
+- 目标为 `main` 的同仓库 Pull Request 会部署预览，地址形如
+  `https://pr-<PR 号>-ginzhou.songzihuan.workers.dev`，预览全站 `noindex`。
+- 合入 `main` 后会先跑检查，再把版本上传到固定预览地址
+  `https://main-ginzhou.songzihuan.workers.dev`，不部署生产。
+- 推送 `v*` tag，且该提交已在 `main` 历史上，才会部署生产到
+  `https://ginzhou.song-zh.com`。
+
+本地只校验部署配置：
 
 ```bash
-SITE_URL=https://你的域名 npx wrangler deploy
+pnpm run deploy:dry-run
 ```
+
+## 许可证
+
+本项目源代码以 [MIT License](LICENSE) 开源。
+
+`content/posts/`
+下的所有原创文章（小说、散文等）、站点品牌名称（「青轴志」/「青轴」），以及
+`public/` 下的头像、图标与 OG 分享图等媒体素材，均保留所有权利（All Rights
+Reserved），不包含在 MIT 授权范围内，未经许可不得转载或商用。
