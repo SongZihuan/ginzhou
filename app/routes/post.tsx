@@ -44,7 +44,6 @@ export function meta({ loaderData }: Route.MetaArgs) {
       description: '请求的文章不存在或已移除。',
       siteName,
       author,
-      path: '/404',
       index: false,
     });
   }
