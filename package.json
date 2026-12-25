@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "青轴志 - 深度 源於廣納",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24"
