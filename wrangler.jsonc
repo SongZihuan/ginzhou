@@ -17,5 +17,7 @@
     "directory": "./build/client",
     "html_handling": "drop-trailing-slash",
     "not_found_handling": "404-page"
-  }
+  },
+  // wrangler preview 要求有这个块；静态资源、兼容性等顶层配置由预览自动沿用。
+  "previews": {}
 }

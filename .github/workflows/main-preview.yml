@@ -1,0 +1,107 @@
+# 推送到 main 或在 main 上 workflow_dispatch 时先跑测试与构建检查，通过后仅上传
+# Worker 版本并绑定固定预览别名 main
+# （main-ginzhou.songzihuan.workers.dev），不部署生产流量。
+# 非 main 的 dispatch 不跑作业，避免把其他分支上传到固定预览别名。
+# 生产发布只走推送 v* tag 触发的 release.yml。
+name: 主分支预览版本
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-preview
+  cancel-in-progress: false
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: 代码检查和测试
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/test.yml
+
+  upload:
+    name: 上传主分支预览版本
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码仓库
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 设置 pnpm
+        uses: pnpm/action-setup@v6
+      - name: 设置 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+      - name: 确认 Cloudflare 账号
+        env:
+          HAS_CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          if [ "$HAS_CLOUDFLARE_ACCOUNT_ID" != 'true' ]; then
+            echo '::error::缺少仓库变量 CLOUDFLARE_ACCOUNT_ID'
+            exit 1
+          fi
+      - name: 上传版本到固定预览地址
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # versions upload 触发的构建读这两个变量：规范地址等全部用别名地址，全站禁止收录。
+          SITE_URL: https://main-ginzhou.songzihuan.workers.dev
+          SITE_NOINDEX: "1"
+        run: |
+          short_sha="${GITHUB_SHA::7}"
+          stdout_file="$RUNNER_TEMP/versions-upload.txt"
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/wrangler-output.ndjson"
+
+          pnpm exec wrangler versions upload \
+            --env="" \
+            --preview-alias main \
+            --message "main ${short_sha}" \
+            --tag "main-${short_sha}" | tee "$stdout_file"
+
+          alias_url=""
+          if [ -f "$WRANGLER_OUTPUT_FILE_PATH" ]; then
+            alias_url="$(jq -r 'select(.type == "version-upload") | .preview_alias_url // empty' \
+              "$WRANGLER_OUTPUT_FILE_PATH" 2> /dev/null | tail -n 1 || true)"
+          fi
+          if [ -z "$alias_url" ]; then
+            alias_url="$(sed -n 's/^Version Preview Alias URL:[[:space:]]*//p' "$stdout_file" | tail -n 1 || true)"
+          fi
+          if [ -z "$alias_url" ]; then
+            # wrangler 只在 Worker 已开启 Preview URLs 时输出别名地址；没输出说明别名不可访问。
+            echo "::warning::版本已上传，但没有生成预览别名地址：Worker 的 Preview URLs 未开启"
+            alias_url="未生成（Worker 的 Preview URLs 未开启，需在 Cloudflare 控制台开启）"
+          fi
+
+          version_id=""
+          if [ -f "$WRANGLER_OUTPUT_FILE_PATH" ]; then
+            version_id="$(jq -r 'select(.type == "version-upload") | .version_id // empty' \
+              "$WRANGLER_OUTPUT_FILE_PATH" 2> /dev/null | tail -n 1 || true)"
+          fi
+
+          {
+            echo '## ginzhou 主分支预览版本已上传（未部署生产）'
+            echo ''
+            echo "- 预览地址：${alias_url}"
+            echo "- 提交：\`${GITHUB_SHA}\`"
+            echo "- 版本标签：\`main-${short_sha}\`"
+            if [ -n "$version_id" ]; then
+              echo "- Worker Version ID：\`${version_id}\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
