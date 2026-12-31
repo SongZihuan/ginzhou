@@ -25,4 +25,24 @@ describe('root scroll restoration', () => {
       'ScrollRestoration 应放在 Outlet 之后、Scripts 之前',
     );
   });
+
+  it('routes in-page hash links through React Router', () => {
+    const tocSource = readFileSync(
+      fileURLToPath(new URL('./components/ArticleToc.tsx', import.meta.url)),
+      'utf8',
+    );
+    const layoutSource = readFileSync(
+      fileURLToPath(new URL('./routes/layout.tsx', import.meta.url)),
+      'utf8',
+    );
+    const notFoundSource = readFileSync(
+      fileURLToPath(new URL('./routes/not-found.tsx', import.meta.url)),
+      'utf8',
+    );
+
+    assert.match(tocSource, /<Link\s+to=\{`#\$\{entry\.id\}`\}/);
+    assert.doesNotMatch(tocSource, /<a\s+href=\{`#\$\{entry\.id\}`\}/);
+    assert.match(layoutSource, /<Link className="skip-link" to="#content">/);
+    assert.match(notFoundSource, /<Link className="skip-link" to="#content">/);
+  });
 });

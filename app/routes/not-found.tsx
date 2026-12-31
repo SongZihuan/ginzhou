@@ -24,9 +24,9 @@ export function meta({ loaderData }: Route.MetaArgs) {
 export default function NotFoundPage({ loaderData }: Route.ComponentProps) {
   return (
     <div className="blog-shell">
-      <a className="skip-link" href="#content">
+      <Link className="skip-link" to="#content">
         跳到正文
-      </a>
+      </Link>
       <div className="blog-grid">
         <SiteHeader site={loaderData.site} isHome={false} />
         <div className="blog-column">

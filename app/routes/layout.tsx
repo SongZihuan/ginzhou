@@ -1,4 +1,4 @@
-import { Outlet, useLocation, useMatches } from 'react-router';
+import { Link, Outlet, useLocation, useMatches } from 'react-router';
 import type { TocEntry } from '../../scripts/content/types.ts';
 import { SiteFooter } from '../components/SiteFooter.tsx';
 import { SiteHeader } from '../components/SiteHeader.tsx';
@@ -36,9 +36,9 @@ export default function SiteLayout({ loaderData }: Route.ComponentProps) {
 
   return (
     <div className="blog-shell">
-      <a className="skip-link" href="#content">
+      <Link className="skip-link" to="#content">
         跳到正文
-      </a>
+      </Link>
       <div className="blog-grid">
         <SiteHeader site={loaderData.site} isHome={isHome} toc={toc} />
         <div className="blog-column">
