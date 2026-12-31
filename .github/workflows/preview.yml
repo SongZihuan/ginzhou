@@ -79,13 +79,23 @@ jobs:
         uses: actions/checkout@v7
         if: steps.state.outputs.proceed == 'true'
         with:
-          # 与 test.yml 一致，检出工作流运行的合并提交，确保本地 action 与待合入代码一致。
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: 检出工作流 action
+        uses: actions/checkout@v7
+        if: steps.state.outputs.proceed == 'true'
+        with:
+          # 与 test.yml 一致，从工作流运行的合并提交中仅检出本地 action，
+          # 避免落后于 main 的 PR 头分支缺少 action，同时保持预览构建代码与过期校验均锁定 PR head 提交。
           ref: ${{ github.sha }}
+          path: .workflow-actions
+          sparse-checkout: /.github/actions/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: 检出内容目录
         id: content
         if: steps.state.outputs.proceed == 'true'
-        uses: ./.github/actions/checkout-content
+        uses: ./.workflow-actions/.github/actions/checkout-content
         with:
           deploy-key: ${{ secrets.CONTENT_DEPLOY_KEY }}
           ref: main
