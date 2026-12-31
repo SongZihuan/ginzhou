@@ -1,0 +1,14 @@
+name: 示例志
+tagline: 纸短情长，试笔成章
+description: 用于本地开发与自动化测试的虚构示例内容目录。
+author: 示例作者
+url: https://sample.example.com
+startYear: 2026
+language: zh-CN
+nav:
+  - label: 首页
+    to: /
+  - label: 示例外链
+    href: https://example.com
+footer:
+  copyright: 示例作者

@@ -13,6 +13,8 @@
       "!.react-router",
       "!public/p",
       "!content",
+      "!ginzhou-content",
+      "!tests/fixtures/sample-content",
       "!.vscode"
     ]
   },

@@ -7,7 +7,7 @@ export function parseSiteUrl(
   fallback: string,
 ): string {
   const trimmed = raw?.trim();
-  const source = trimmed ? 'SITE_URL' : 'content/site.yml 的 url';
+  const source = trimmed ? 'SITE_URL' : 'site.yml 的 url';
   const value = (trimmed || fallback).replace(/\/$/, '');
   let url: URL;
   try {

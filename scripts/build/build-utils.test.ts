@@ -62,25 +62,22 @@ describe('build utils', () => {
     assert.match(feed, /src="https:\/\/example\.com\/p\/spring-notes\/a\.png"/);
   });
 
-  it('points robots, sitemap, and feed to production domain', () => {
+  it('points robots, sitemap, and feed to resolved site url', () => {
     const rootDir = fileURLToPath(new URL('../..', import.meta.url));
     const site = readSiteConfigFromGenerated(rootDir);
     const resolvedUrl = parseSiteUrl(undefined, site.url);
-    assert.equal(resolvedUrl, 'https://ginzhou.song-zh.com');
+    assert.equal(resolvedUrl, site.url.replace(/\/$/, ''));
 
     assert.equal(
       robotsTxt(resolvedUrl, false),
-      'User-agent: *\nAllow: /\n\nSitemap: https://ginzhou.song-zh.com/sitemap.xml\n',
+      `User-agent: *\nAllow: /\n\nSitemap: ${resolvedUrl}/sitemap.xml\n`,
     );
     const map = sitemapXml(resolvedUrl, [samplePost]);
-    assert.match(map, /<loc>https:\/\/ginzhou\.song-zh\.com\/<\/loc>/);
-    assert.match(
-      map,
-      /<loc>https:\/\/ginzhou\.song-zh\.com\/p\/spring-notes<\/loc>/,
-    );
+    assert.ok(map.includes(`<loc>${resolvedUrl}/</loc>`));
+    assert.ok(map.includes(`<loc>${resolvedUrl}/p/spring-notes</loc>`));
     const feed = rssXml(resolvedUrl, site, [samplePost]);
-    assert.match(feed, /<link>https:\/\/ginzhou\.song-zh\.com\/<\/link>/);
-    assert.match(feed, /href="https:\/\/ginzhou\.song-zh\.com\/feed\.xml"/);
+    assert.ok(feed.includes(`<link>${resolvedUrl}/</link>`));
+    assert.ok(feed.includes(`href="${resolvedUrl}/feed.xml"`));
   });
 
   it('places alias redirects before wildcard rules', () => {

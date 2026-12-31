@@ -1,10 +1,28 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  compileContent,
   parsePostSource,
   parseSiteConfig,
+  resolveContentDir,
   sortAndLinkPosts,
 } from './compiler.ts';
+
+const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
+const buildContentScript = join(repoRoot, 'scripts', 'build-content.ts');
+const sampleContentDir = join(repoRoot, 'tests', 'fixtures', 'sample-content');
 
 describe('parseSiteConfig', () => {
   it('parses valid site.yml', () => {
@@ -90,5 +108,170 @@ describe('parsePostSource & sortAndLinkPosts', () => {
         '---\ntitle: x\npublishedAt: 2026-02-30\n---\n\nbody',
       );
     }, /有效日期/);
+  });
+});
+
+describe('resolveContentDir', () => {
+  it('defaults to content/ under rootDir when unset', () => {
+    const previous = process.env.GINZHOU_CONTENT_DIR;
+    delete process.env.GINZHOU_CONTENT_DIR;
+    try {
+      assert.equal(resolveContentDir('/repo'), '/repo/content');
+    } finally {
+      if (previous !== undefined) {
+        process.env.GINZHOU_CONTENT_DIR = previous;
+      }
+    }
+  });
+
+  it('resolves relative paths against rootDir and preserves absolute paths', () => {
+    assert.equal(
+      resolveContentDir('/repo', 'tests/fixtures/sample-content'),
+      resolve('/repo', 'tests/fixtures/sample-content'),
+    );
+    assert.equal(
+      resolveContentDir('/repo', '/abs/content-dir'),
+      '/abs/content-dir',
+    );
+  });
+
+  it('rejects empty or whitespace-only values', () => {
+    assert.throws(
+      () => resolveContentDir('/repo', ''),
+      /GINZHOU_CONTENT_DIR 已设置但为空/,
+    );
+    assert.throws(
+      () => resolveContentDir('/repo', '   '),
+      /GINZHOU_CONTENT_DIR 已设置但为空/,
+    );
+  });
+});
+
+function withTempDir(fn: (dir: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), 'ginzhou-content-test-'));
+  try {
+    fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe('compileContent', () => {
+  it('compiles sample fixture with prev/next, images, aliases, and excludes drafts', () => {
+    withTempDir((tmp) => {
+      const generatedDir = join(tmp, 'generated');
+      const publicPostsDir = join(tmp, 'public-p');
+      const result = compileContent({
+        contentDir: sampleContentDir,
+        generatedDir,
+        publicPostsDir,
+      });
+
+      assert.equal(result.site.name, '示例志');
+      assert.equal(result.posts.length, 2);
+
+      const [newer, older] = result.posts;
+      assert.equal(newer?.slug, 'paper-lantern');
+      assert.equal(older?.slug, 'midnight-ferry');
+      assert.equal(newer?.prev, null);
+      assert.equal(newer?.next?.slug, 'midnight-ferry');
+      assert.equal(older?.prev?.slug, 'paper-lantern');
+      assert.equal(older?.next, null);
+      assert.deepEqual(newer?.aliases, ['lantern-old']);
+      assert.deepEqual(older?.aliases, ['ferry-v1']);
+
+      assert.equal(
+        existsSync(join(generatedDir, 'posts', 'unfinished-draft.json')),
+        false,
+      );
+      const index = JSON.parse(
+        readFileSync(join(generatedDir, 'posts-index.json'), 'utf8'),
+      ) as Array<{ slug: string }>;
+      assert.deepEqual(
+        index.map((item) => item.slug),
+        ['paper-lantern', 'midnight-ferry'],
+      );
+      assert.equal(
+        existsSync(join(publicPostsDir, 'paper-lantern', 'cover.png')),
+        true,
+      );
+      assert.equal(
+        existsSync(join(publicPostsDir, 'paper-lantern', 'diagram.png')),
+        true,
+      );
+    });
+  });
+
+  it('rejects missing or incomplete content directories', () => {
+    withTempDir((tmp) => {
+      const generatedDir = join(tmp, 'generated');
+      const publicPostsDir = join(tmp, 'public-p');
+
+      assert.throws(
+        () =>
+          compileContent({
+            contentDir: join(tmp, 'missing'),
+            generatedDir,
+            publicPostsDir,
+          }),
+        /内容目录不存在或不是目录/,
+      );
+
+      const notADir = join(tmp, 'plain-file');
+      writeFileSync(notADir, 'hello', 'utf8');
+      assert.throws(
+        () =>
+          compileContent({
+            contentDir: notADir,
+            generatedDir,
+            publicPostsDir,
+          }),
+        /内容目录不存在或不是目录/,
+      );
+
+      const noSite = join(tmp, 'no-site');
+      mkdirSync(join(noSite, 'posts'), { recursive: true });
+      assert.throws(
+        () =>
+          compileContent({
+            contentDir: noSite,
+            generatedDir,
+            publicPostsDir,
+          }),
+        /缺少站点配置 site\.yml/,
+      );
+
+      const noPosts = join(tmp, 'no-posts');
+      mkdirSync(noPosts, { recursive: true });
+      writeFileSync(join(noPosts, 'site.yml'), 'name: 示例\n', 'utf8');
+      assert.throws(
+        () =>
+          compileContent({
+            contentDir: noPosts,
+            generatedDir,
+            publicPostsDir,
+          }),
+        /缺少文章目录 posts/,
+      );
+    });
+  });
+
+  it('exits non-zero in CLI when GINZHOU_CONTENT_DIR is invalid or empty', () => {
+    const missing = spawnSync(process.execPath, [buildContentScript], {
+      env: {
+        ...process.env,
+        GINZHOU_CONTENT_DIR: 'tests/fixtures/does-not-exist',
+      },
+      encoding: 'utf8',
+    });
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /内容目录不存在或不是目录/);
+
+    const empty = spawnSync(process.execPath, [buildContentScript], {
+      env: { ...process.env, GINZHOU_CONTENT_DIR: '' },
+      encoding: 'utf8',
+    });
+    assert.notEqual(empty.status, 0);
+    assert.match(empty.stderr, /GINZHOU_CONTENT_DIR 已设置但为空/);
   });
 });
