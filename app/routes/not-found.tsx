@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { SiteFooter } from '../components/SiteFooter.tsx';
 import { SiteHeader } from '../components/SiteHeader.tsx';
+import { SkipLink } from '../components/SkipLink.tsx';
 import { loadSiteConfig } from '../lib/content.server.ts';
 import { pageMeta } from '../lib/meta.ts';
 import type { Route } from './+types/not-found';
@@ -24,9 +25,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
 export default function NotFoundPage({ loaderData }: Route.ComponentProps) {
   return (
     <div className="blog-shell">
-      <Link className="skip-link" to="#content">
-        跳到正文
-      </Link>
+      <SkipLink />
       <div className="blog-grid">
         <SiteHeader site={loaderData.site} isHome={false} />
         <div className="blog-column">

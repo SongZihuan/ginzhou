@@ -42,7 +42,13 @@ describe('root scroll restoration', () => {
 
     assert.match(tocSource, /<Link\s+to=\{`#\$\{entry\.id\}`\}/);
     assert.doesNotMatch(tocSource, /<a\s+href=\{`#\$\{entry\.id\}`\}/);
-    assert.match(layoutSource, /<Link className="skip-link" to="#content">/);
-    assert.match(notFoundSource, /<Link className="skip-link" to="#content">/);
+    const skipSource = readFileSync(
+      fileURLToPath(new URL('./components/SkipLink.tsx', import.meta.url)),
+      'utf8',
+    );
+    assert.match(layoutSource, /<SkipLink \/>/);
+    assert.match(notFoundSource, /<SkipLink \/>/);
+    assert.match(skipSource, /to="#content"/);
+    assert.match(skipSource, /getElementById\('content'\)\?\.focus\(\)/);
   });
 });
