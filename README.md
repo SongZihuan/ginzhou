@@ -130,25 +130,33 @@ SHA。
   `https://pr-<PR 号>-ginzhou.songzihuan.workers.dev`（全站 `SITE_NOINDEX=1`，PR
   评论记录预览地址与内容仓短 SHA）。PR
   关闭、合并或转回草稿时自动下线删除预览；外部 fork PR 不部署预览。
-- **`main` 固定预览（`.github/workflows/main-preview.yml`）**：推送到代码仓
-  `main` 分支或在 `main` 上触发 `workflow_dispatch`（含内容仓推送 `main`
-  的自动通知）时触发。先复用 `test.yml` 使用 `CONTENT_DEPLOY_KEY` 拉取内容仓
-  `main` 完成检查，再锁定同一内容仓提交 SHA 上传版本到固定预览地址
+- **`main` 固定预览（`.github/workflows/main-preview.yml`）**：固定预览规则为
+  **代码仓 `main` + 内容仓 `origin/main` 最新 `v*` tag（含预发布，如
+  `v0.1.1-rc.1`，按 SemVer 排序）**。推送到代码仓 `main` 分支或在 `main` 上触发
+  `workflow_dispatch` 时运行，支持可选输入 `content-tag`（留空自动选取最新 `v*`
+  tag；找不到任何可用 `v*` tag 或指定 tag 不合法/不在 `origin/main`
+  历史上时直接失败）。先通过
+  `scripts/select-release-tag.ts --include-prerelease` 解析并锁定内容提交，复用
+  `test.yml` 完成检查后再上传版本到固定预览地址
   `https://main-ginzhou.songzihuan.workers.dev`（全站
-  `SITE_NOINDEX=1`，不部署生产流量；缺少密钥直接失败，不回退样例）。
+  `SITE_NOINDEX=1`，不部署生产流量；缺少密钥直接失败，不回退样例；运行摘要记录代码提交与内容
+  tag/SHA）。
 
 ## 生产发布与跨仓自动通知
 
-生产发布由 GitHub Actions 在 `production`
+生产发布规则为 **代码仓最新正式 `vX.Y.Z` tag + 内容仓最新正式 `vX.Y.Z`
+tag**（均忽略含 `-` 的预发布 tag）。生产发布由 GitHub Actions 在 `production`
 环境中完成，不需要在本地手动部署。`release.yml` 与 `content-release.yml` 共用
 `release-production` 并发组串行排队，且部署前均校验已发布文章数量至少为 1 篇。
 
 - **代码发布（`.github/workflows/release.yml`）**：向代码仓推送 `v*` tag
-  且对应提交位于 `origin/main` 历史上时触发。使用 `CONTENT_DEPLOY_KEY`
-  拉取内容仓历史，通过 `scripts/select-release-tag.ts` 自动选取内容仓
-  `origin/main` 上最新的正式版本 tag（形如 `vX.Y.Z`，按语义化版本取最高，忽略含
-  `-` 的预发布 tag），锁定该内容提交完成 `test.yml` 检查与构建后部署到
-  `https://ginzhou.song-zh.com`。
+  时触发。先校验 tag 格式：仅正式 `vX.Y.Z` tag 且提交位于 `origin/main`
+  历史上时继续发布；含 `-` 的预发布代码 tag
+  会写入运行摘要并跳过，不部署生产；其他非法格式直接失败。使用
+  `CONTENT_DEPLOY_KEY` 拉取内容仓历史，通过 `scripts/select-release-tag.ts`
+  自动选取内容仓 `origin/main` 上最新的正式版本 tag（形如
+  `vX.Y.Z`，按语义化版本取最高，忽略含 `-` 的预发布 tag），锁定该内容提交完成
+  `test.yml` 检查与构建后部署到 `https://ginzhou.song-zh.com`。
 - **仅更新内容发布（`.github/workflows/content-release.yml`）**：在代码仓 `main`
   分支通过 `workflow_dispatch` 手动触发，或由内容仓正式 tag 自动触发（非 `main`
   分支拒绝运行）。自动锁定代码仓 `origin/main` 上最新正式 `vX.Y.Z`
@@ -158,18 +166,20 @@ SHA。
 
 ### 内容仓自动通知
 
-推送到内容仓 `SongZihuan/ginzhou-content` 的 `main` 分支或 `v*` tag 时，内容仓的
-`.github/workflows/notify-web.yml` 会先执行内容校验，通过后再通过 GitHub Actions
-`workflow_dispatch` 通知本代码仓：
+内容仓 `SongZihuan/ginzhou-content` 推送到 `main` 分支**不再刷新站点固定预览**
+（内容仓侧通知工作流的对应调整由另一个 PR 完成）；固定预览仅跟随内容仓
+`origin/main` 上已打出的最新 `v*` tag（含预发布 tag）。
 
-- **推送 `main` 分支**：触发本仓
-  `main-preview.yml`（`ref=main`），自动刷新固定预览地址
-  `https://main-ginzhou.songzihuan.workers.dev`。
+推送 `v*` tag 时，内容仓的 `.github/workflows/notify-web.yml` 通过 GitHub
+Actions `workflow_dispatch` 通知本代码仓：
+
 - **推送正式 `v*` tag**（名称不含 `-`，格式符合 `vX.Y.Z`，且提交位于内容仓
   `origin/main` 历史上）：触发本仓
   `content-release.yml`（`ref=main`，`inputs.content-tag=<tag>`），自动执行仅更新内容的生产发布。
 - **推送预发布 tag**（名称含 `-`，如
-  `v0.2.0-rc.1`）：写入运行摘要并跳过，不触发生产发布。
+  `v0.2.0-rc.1`）：不触发生产发布；目标用于触发固定预览刷新（可在代码仓手动触发
+  `main-preview.yml` 并可选指定
+  `content-tag`，或由内容仓通知工作流调整后自动触发）。
 
 所需密钥：在**内容仓**（`SongZihuan/ginzhou-content`）的 GitHub Actions Secrets
 中配置 `WEB_DISPATCH_TOKEN`——细粒度个人访问令牌（Fine-grained PAT），仅授权访问

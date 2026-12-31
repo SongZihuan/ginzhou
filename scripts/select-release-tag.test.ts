@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   compareSemVer,
   parseFormalTag,
+  parseReleaseTag,
   selectReleaseTag,
 } from './select-release-tag.ts';
 
@@ -344,6 +345,333 @@ describe('selectReleaseTag', () => {
         assert.notEqual(res.status, 0, `expected failure for ${arg}`);
         assert.match(res.stderr, pattern);
       }
+    });
+  });
+});
+
+function parseValidRelease(tag: string) {
+  const parsed = parseReleaseTag(tag, true);
+  assert.ok(parsed, `expected valid release tag: ${tag}`);
+  return parsed;
+}
+
+describe('parseReleaseTag & compareSemVer with prerelease', () => {
+  it('parses valid formal and prerelease tags', () => {
+    assert.deepEqual(parseReleaseTag('v0.1.1', true), {
+      major: 0,
+      minor: 1,
+      patch: 1,
+    });
+    assert.deepEqual(parseReleaseTag('v0.1.1-rc.1', true), {
+      major: 0,
+      minor: 1,
+      patch: 1,
+      prerelease: ['rc', '1'],
+    });
+    assert.deepEqual(parseReleaseTag('v1.0.0-alpha.beta', true), {
+      major: 1,
+      minor: 0,
+      patch: 0,
+      prerelease: ['alpha', 'beta'],
+    });
+    assert.deepEqual(parseReleaseTag('v1.0.0-0.3.7', true), {
+      major: 1,
+      minor: 0,
+      patch: 0,
+      prerelease: ['0', '3', '7'],
+    });
+    assert.deepEqual(parseReleaseTag('v1.0.0-x-y-z.--', true), {
+      major: 1,
+      minor: 0,
+      patch: 0,
+      prerelease: ['x-y-z', '--'],
+    });
+    assert.equal(parseReleaseTag('v0.1.1-rc.1', false), null);
+  });
+
+  it('rejects malformed prerelease tags', () => {
+    const invalid = [
+      'v1.0.0-',
+      'v1.0.0-.1',
+      'v1.0.0-rc..1',
+      'v1.0.0-rc.1.',
+      'v1.0.0-rc.01',
+      'v1.0.0-rc.1+build.1',
+      'v01.0.0-rc.1',
+      'v1.0.0-rc.1; id',
+      'v1.0.0-rc_1',
+    ];
+    for (const tag of invalid) {
+      assert.equal(
+        parseReleaseTag(tag, true),
+        null,
+        `expected null for ${tag}`,
+      );
+    }
+  });
+
+  it('sorts prerelease and formal tags according to SemVer 2.0.0', () => {
+    const ordered = [
+      'v0.1.0',
+      'v0.1.1-rc.1',
+      'v0.1.1-rc.2',
+      'v0.1.1-rc.10',
+      'v0.1.1',
+      'v1.0.0-alpha',
+      'v1.0.0-alpha.1',
+      'v1.0.0-alpha.beta',
+      'v1.0.0-beta',
+      'v1.0.0-beta.2',
+      'v1.0.0-beta.11',
+      'v1.0.0-rc.1',
+      'v1.0.0',
+    ].map(parseValidRelease);
+
+    for (let i = 0; i < ordered.length; i++) {
+      const current = ordered[i];
+      assert.ok(current);
+      assert.equal(compareSemVer(current, current), 0);
+      for (let j = i + 1; j < ordered.length; j++) {
+        const later = ordered[j];
+        assert.ok(later);
+        assert.ok(compareSemVer(current, later) < 0);
+        assert.ok(compareSemVer(later, current) > 0);
+      }
+    }
+  });
+
+  it('compares large numeric identifiers and ASCII case properly', () => {
+    const small = parseValidRelease('v1.0.0-rc.9007199254740992');
+    const large = parseValidRelease('v1.0.0-rc.9007199254740993');
+    assert.ok(compareSemVer(small, large) < 0);
+
+    const upper = parseValidRelease('v1.0.0-RC.1');
+    const lower = parseValidRelease('v1.0.0-rc.1');
+    assert.ok(compareSemVer(upper, lower) < 0);
+  });
+});
+
+describe('selectReleaseTag with includePrerelease', () => {
+  it('fails when repository has no tags', () => {
+    withTempRepo((repoDir) => {
+      commitFile(repoDir, 'a.txt', '1\n');
+      assert.throws(
+        () =>
+          selectReleaseTag({
+            repoDir,
+            baseRef: 'main',
+            includePrerelease: true,
+          }),
+        /找不到可用的 v\* 版本 tag/,
+      );
+    });
+  });
+
+  it('selects the highest prerelease tag when only prereleases exist', () => {
+    withTempRepo((repoDir) => {
+      commitFile(repoDir, 'a.txt', '1\n');
+      git(repoDir, ['tag', 'v0.1.1-rc.2']);
+
+      const rc10Sha = commitFile(repoDir, 'a.txt', '2\n');
+      git(repoDir, ['tag', '-a', 'v0.1.1-rc.10', '-m', 'rc 10']);
+
+      const selected = selectReleaseTag({
+        repoDir,
+        baseRef: 'main',
+        includePrerelease: true,
+      });
+      assert.equal(selected.tag, 'v0.1.1-rc.10');
+      assert.equal(selected.sha, rc10Sha);
+      assert.equal(selected.shortSha, rc10Sha.slice(0, 7));
+    });
+  });
+
+  it('ranks formal higher than prerelease of the same version', () => {
+    withTempRepo((repoDir) => {
+      commitFile(repoDir, 'a.txt', '1\n');
+      git(repoDir, ['tag', 'v0.2.0-rc.2']);
+
+      const formalSha = commitFile(repoDir, 'a.txt', '2\n');
+      git(repoDir, ['tag', 'v0.2.0']);
+
+      const selected = selectReleaseTag({
+        repoDir,
+        baseRef: 'main',
+        includePrerelease: true,
+      });
+      assert.equal(selected.tag, 'v0.2.0');
+      assert.equal(selected.sha, formalSha);
+    });
+  });
+
+  it('picks a higher-version prerelease over an older formal tag', () => {
+    withTempRepo((repoDir) => {
+      commitFile(repoDir, 'a.txt', '1\n');
+      git(repoDir, ['tag', 'v0.2.0']);
+
+      commitFile(repoDir, 'a.txt', '2\n');
+      git(repoDir, ['tag', 'v0.2.1-rc.2']);
+
+      const rc10Sha = commitFile(repoDir, 'a.txt', '3\n');
+      git(repoDir, ['tag', 'v0.2.1-rc.10']);
+
+      const selected = selectReleaseTag({
+        repoDir,
+        baseRef: 'main',
+        includePrerelease: true,
+      });
+      assert.equal(selected.tag, 'v0.2.1-rc.10');
+      assert.equal(selected.sha, rc10Sha);
+    });
+  });
+
+  it('ignores tags not reachable from main', () => {
+    withTempRepo((repoDir) => {
+      const mainSha = commitFile(repoDir, 'a.txt', '1\n');
+      git(repoDir, ['checkout', '-b', 'side']);
+      commitFile(repoDir, 'b.txt', 'side\n');
+      git(repoDir, ['tag', 'v2.0.0-rc.1']);
+      git(repoDir, ['tag', 'v2.0.0']);
+      git(repoDir, ['checkout', 'main']);
+
+      assert.throws(
+        () =>
+          selectReleaseTag({
+            repoDir,
+            baseRef: 'main',
+            includePrerelease: true,
+          }),
+        /找不到可用的 v\* 版本 tag/,
+      );
+
+      git(repoDir, ['tag', 'v0.1.0-rc.1']);
+      const selected = selectReleaseTag({
+        repoDir,
+        baseRef: 'main',
+        includePrerelease: true,
+      });
+      assert.equal(selected.tag, 'v0.1.0-rc.1');
+      assert.equal(selected.sha, mainSha);
+    });
+  });
+
+  it('supports explicit prerelease tags and rejects invalid or off-main tags', () => {
+    withTempRepo((repoDir) => {
+      const rcSha = commitFile(repoDir, 'a.txt', '1\n');
+      git(repoDir, ['tag', 'v0.1.1-rc.1']);
+
+      const annSha = commitFile(repoDir, 'a.txt', '2\n');
+      git(repoDir, ['tag', '-a', 'v0.1.1-rc.2', '-m', 'rc 2']);
+
+      git(repoDir, ['tag', 'v0.1.1']);
+
+      git(repoDir, ['checkout', '-b', 'side']);
+      commitFile(repoDir, 'b.txt', 'side\n');
+      git(repoDir, ['tag', 'v0.2.0-rc.1']);
+      git(repoDir, ['checkout', 'main']);
+
+      const light = selectReleaseTag({
+        repoDir,
+        baseRef: 'main',
+        tag: 'v0.1.1-rc.1',
+        includePrerelease: true,
+      });
+      assert.equal(light.sha, rcSha);
+
+      const annotated = selectReleaseTag({
+        repoDir,
+        baseRef: 'main',
+        tag: 'v0.1.1-rc.2',
+        includePrerelease: true,
+      });
+      assert.equal(annotated.sha, annSha);
+
+      for (const bad of ['', 'v0.1.1-', 'v0.1.1-rc.01', 'v0.1.1-rc.1; id']) {
+        assert.throws(
+          () =>
+            selectReleaseTag({
+              repoDir,
+              baseRef: 'main',
+              tag: bad,
+              includePrerelease: true,
+            }),
+          /不是合法的版本/,
+        );
+      }
+
+      assert.throws(
+        () =>
+          selectReleaseTag({
+            repoDir,
+            baseRef: 'main',
+            tag: 'v9.9.9-rc.1',
+            includePrerelease: true,
+          }),
+        /不存在或未指向提交/,
+      );
+
+      assert.throws(
+        () =>
+          selectReleaseTag({
+            repoDir,
+            baseRef: 'main',
+            tag: 'v0.2.0-rc.1',
+            includePrerelease: true,
+          }),
+        /不在基准分支 main 历史上/,
+      );
+    });
+  });
+
+  it('supports --include-prerelease via CLI and preserves default behavior', () => {
+    withTempRepo((repoDir) => {
+      const rcSha = commitFile(repoDir, 'a.txt', '1\n');
+      git(repoDir, ['tag', 'v0.1.1-rc.1']);
+
+      const defaultRes = spawnSync(
+        process.execPath,
+        [scriptPath, '--repo', repoDir, '--base-ref', 'main'],
+        { encoding: 'utf8' },
+      );
+      assert.notEqual(defaultRes.status, 0);
+      assert.match(defaultRes.stderr, /找不到正式版本 tag/);
+
+      const defaultExplicit = spawnSync(
+        process.execPath,
+        [
+          scriptPath,
+          '--repo',
+          repoDir,
+          '--base-ref',
+          'main',
+          '--tag=v0.1.1-rc.1',
+        ],
+        { encoding: 'utf8' },
+      );
+      assert.notEqual(defaultExplicit.status, 0);
+      assert.match(defaultExplicit.stderr, /不是合法的正式版本/);
+
+      const outputFile = join(repoDir, 'github-output.txt');
+      const ok = spawnSync(
+        process.execPath,
+        [
+          scriptPath,
+          '--repo',
+          repoDir,
+          '--base-ref',
+          'main',
+          '--include-prerelease',
+          '--github-output',
+          outputFile,
+        ],
+        { encoding: 'utf8' },
+      );
+      assert.equal(ok.status, 0);
+      assert.match(ok.stdout, /已选择版本：v0\.1\.1-rc\.1/);
+      assert.equal(
+        readFileSync(outputFile, 'utf8'),
+        `tag=v0.1.1-rc.1\nsha=${rcSha}\nshort-sha=${rcSha.slice(0, 7)}\n`,
+      );
     });
   });
 });
