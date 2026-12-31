@@ -1,7 +1,7 @@
 /**
- * Content compiler: reads content/site.yml and content/posts/<slug>/index.md,
- * validates schemas, compiles Markdown to static HTML, copies local images
- * to public/p/<slug>/, and writes .generated/ artifacts atomically.
+ * Content compiler: reads site.yml and posts/<slug>/index.md from
+ * GINZHOU_CONTENT_DIR, validates schemas, compiles Markdown to static HTML,
+ * copies local images to public/p/<slug>/, and writes .generated/ atomically.
  */
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -365,7 +365,9 @@ export function resolveContentDir(
   rawEnv: string | undefined = process.env.GINZHOU_CONTENT_DIR,
 ): string {
   if (rawEnv === undefined) {
-    return join(rootDir, 'content');
+    throw new Error(
+      '未设置环境变量 GINZHOU_CONTENT_DIR。本地开发请将私有内容仓 ginzhou-content 克隆到同级目录并设置 GINZHOU_CONTENT_DIR=../ginzhou-content（或使用样例目录 GINZHOU_CONTENT_DIR=tests/fixtures/sample-content）',
+    );
   }
   const trimmed = rawEnv.trim();
   if (!trimmed) {

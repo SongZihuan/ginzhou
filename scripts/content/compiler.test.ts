@@ -112,11 +112,19 @@ describe('parsePostSource & sortAndLinkPosts', () => {
 });
 
 describe('resolveContentDir', () => {
-  it('defaults to content/ under rootDir when unset', () => {
+  it('throws a Chinese error with local setup guidance when unset', () => {
     const previous = process.env.GINZHOU_CONTENT_DIR;
     delete process.env.GINZHOU_CONTENT_DIR;
     try {
-      assert.equal(resolveContentDir('/repo'), '/repo/content');
+      assert.throws(
+        () => resolveContentDir('/repo'),
+        (error: unknown) => {
+          assert.ok(error instanceof Error);
+          assert.match(error.message, /未设置环境变量 GINZHOU_CONTENT_DIR/);
+          assert.match(error.message, /ginzhou-content/);
+          return true;
+        },
+      );
     } finally {
       if (previous !== undefined) {
         process.env.GINZHOU_CONTENT_DIR = previous;
@@ -256,7 +264,17 @@ describe('compileContent', () => {
     });
   });
 
-  it('exits non-zero in CLI when GINZHOU_CONTENT_DIR is invalid or empty', () => {
+  it('exits non-zero in CLI when GINZHOU_CONTENT_DIR is unset, invalid, or empty', () => {
+    const unsetEnv = { ...process.env };
+    delete unsetEnv.GINZHOU_CONTENT_DIR;
+    const unset = spawnSync(process.execPath, [buildContentScript], {
+      env: unsetEnv,
+      encoding: 'utf8',
+    });
+    assert.notEqual(unset.status, 0);
+    assert.match(unset.stderr, /未设置环境变量 GINZHOU_CONTENT_DIR/);
+    assert.match(unset.stderr, /ginzhou-content/);
+
     const missing = spawnSync(process.execPath, [buildContentScript], {
       env: {
         ...process.env,
