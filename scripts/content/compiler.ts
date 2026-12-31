@@ -352,16 +352,49 @@ function writeJson(filePath: string, data: unknown): void {
   fs.writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
 }
 
+function isDirectory(target: string): boolean {
+  return fs.existsSync(target) && fs.statSync(target).isDirectory();
+}
+
+function isFile(target: string): boolean {
+  return fs.existsSync(target) && fs.statSync(target).isFile();
+}
+
+export function resolveContentDir(
+  rootDir: string,
+  rawEnv: string | undefined = process.env.GINZHOU_CONTENT_DIR,
+): string {
+  if (rawEnv === undefined) {
+    return join(rootDir, 'content');
+  }
+  const trimmed = rawEnv.trim();
+  if (!trimmed) {
+    throw new Error('环境变量 GINZHOU_CONTENT_DIR 已设置但为空');
+  }
+  return resolve(rootDir, trimmed);
+}
+
+function assertValidContentDir(contentDir: string): {
+  readonly sitePath: string;
+  readonly postsDir: string;
+} {
+  if (!isDirectory(contentDir)) {
+    throw new Error(`内容目录不存在或不是目录：${contentDir}`);
+  }
+  const sitePath = join(contentDir, 'site.yml');
+  if (!isFile(sitePath)) {
+    throw new Error(`内容目录缺少站点配置 site.yml：${sitePath}`);
+  }
+  const postsDir = join(contentDir, 'posts');
+  if (!isDirectory(postsDir)) {
+    throw new Error(`内容目录缺少文章目录 posts：${postsDir}`);
+  }
+  return { sitePath, postsDir };
+}
+
 export function compileContent(paths: CompilePaths): CompileResult {
-  const sitePath = join(paths.contentDir, 'site.yml');
-  if (!fs.existsSync(sitePath)) {
-    throw new Error(`缺少站点配置：${sitePath}`);
-  }
+  const { sitePath, postsDir } = assertValidContentDir(paths.contentDir);
   const site = parseSiteConfig(fs.readFileSync(sitePath, 'utf8'));
-  const postsDir = join(paths.contentDir, 'posts');
-  if (!fs.existsSync(postsDir) || !fs.statSync(postsDir).isDirectory()) {
-    throw new Error(`缺少文章目录：${postsDir}`);
-  }
 
   const parsedPosts = fs
     .readdirSync(postsDir, { withFileTypes: true })

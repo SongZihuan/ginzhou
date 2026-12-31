@@ -44,6 +44,20 @@ aliases: # 可选：旧链接 301 重定向到 /p/<slug>
 
 4. 站点名称、标语、导航链接、默认域名等维护在 `content/site.yml`。
 
+### 外部内容目录（过渡说明）
+
+站点内容正在分批迁往独立内容仓 `ginzhou-content`。过渡期内，未设置环境变量
+`GINZHOU_CONTENT_DIR` 时仍读取仓库内 `content/`；设置该变量后，编译脚本会从指定
+外部目录读取内容（目录结构与 `content/` 一致，须包含 `site.yml` 与 `posts/`），
+相对路径以仓库根目录为准。若变量已设置但为空或目录无效，内容构建将直接报错并非
+零退出。
+
+可使用仓库自带的虚构样例目录验证外部内容构建与全站检查（不包含任何真实文章）：
+
+```bash
+GINZHOU_CONTENT_DIR=tests/fixtures/sample-content pnpm run verify
+```
+
 ## Cloudflare 部署
 
 `wrangler.jsonc` 使用纯静态资源托管（无 `main` 脚本）。`routes`
@@ -51,9 +65,11 @@ aliases: # 可选：旧链接 301 重定向到 /p/<slug>
 
 支持构建期环境变量：
 
-- `SITE_URL`：覆盖 `content/site.yml` 中的
-  `url`（canonical、`sitemap.xml`、`feed.xml`、`robots.txt` 与 OG
-  标签均使用该值）。
+- `GINZHOU_CONTENT_DIR`：指定外部内容目录（相对路径以仓库根目录为准）。过渡期
+  未设置时默认读取 `content/`；一旦设置但目录无效（为空、不存在、缺少 `site.yml`
+  或 `posts/`），内容构建直接失败退出。
+- `SITE_URL`：覆盖 `site.yml` 中的 `url`（canonical、`sitemap.xml`、`feed.xml`、
+  `robots.txt` 与 OG 标签均使用该值）。
 - `SITE_NOINDEX`：设为 `1` 或 `true` 时（适合预览环境），全部页面输出
   `noindex`，`robots.txt` 设为 `Disallow: /`。
 
