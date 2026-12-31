@@ -1,8 +1,9 @@
 # 目标为 main 的同仓库非草稿 PR 用 Workers Previews 部署为 pr-<PR 号>，关闭、合并或转回草稿时删除。
 # fork 的 PR 不部署。
 # 部署只用 pull_request：工作流与代码都来自 PR 自身，fork PR 拿不到密钥。
-# 下线另听 pull_request_target 的 closed。PR 有合并冲突时 pull_request 的 closed
-# 可能不触发，预览会残留。这条路径用默认分支上的工作流，不检出、不运行 PR 代码。
+# 公开仓库默认拦截 pull_request_target，关闭事件会 startup_failure。下线改走
+# pull_request 的 closed / converted_to_draft；PR 有合并冲突时 closed 可能不触发，
+# 由默认分支上的定时任务补删残留预览。定时任务不检出、不运行 PR 代码。
 name: 预览版本发布
 
 on:
@@ -14,9 +15,9 @@ on:
       - ready_for_review
       - converted_to_draft
       - closed
-  pull_request_target:
-    types:
-      - closed
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -223,22 +224,13 @@ jobs:
           fi
 
   # 不检出仓库，不安装依赖，不运行 PR 脚本。只调用固定版本的 wrangler 删除预览。
-  # 同一次关闭可能由 pull_request 和 pull_request_target 各跑一次，共用下面的
-  # concurrency 组排队。预览已经不存在时，删除步骤把错误码 10025 当成成功。
+  # 预览已经不存在时，删除步骤把错误码 10025 当成成功。
   cleanup:
     name: 下线预览
     if: >-
+      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (
-        (
-          github.event_name == 'pull_request' &&
-          (github.event.action == 'closed' || github.event.action == 'converted_to_draft')
-        ) ||
-        (
-          github.event_name == 'pull_request_target' &&
-          github.event.action == 'closed'
-        )
-      )
+      (github.event.action == 'closed' || github.event.action == 'converted_to_draft')
     runs-on: ubuntu-latest
     concurrency:
       group: preview-pr-${{ github.event.pull_request.number }}
@@ -353,3 +345,73 @@ jobs:
             "- 更新时间：$(date -u '+%Y-%m-%d %H:%M:%S') UTC")"
           gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${comment_id}" \
             -f body="$body" --silent
+
+  # 冲突 PR 关闭时 pull_request 可能不触发。只在默认分支运行，不检出仓库。
+  cleanup-stale:
+    name: 清理残留预览
+    if: >-
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: 设置 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: 确认 Cloudflare 账号
+        env:
+          HAS_CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          if [ "$HAS_CLOUDFLARE_ACCOUNT_ID" != 'true' ]; then
+            echo '::error::缺少仓库变量 CLOUDFLARE_ACCOUNT_ID'
+            exit 1
+          fi
+
+      - name: 删除已关闭或草稿 PR 的残留预览
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          cutoff="$(date -u -d '14 days ago' '+%Y-%m-%dT%H:%M:%SZ')"
+          mapfile -t preview_names < <(
+            {
+              gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls?state=closed&sort=updated&direction=desc&per_page=100" \
+                --jq ".[] | select(.head.repo.full_name == \"${GITHUB_REPOSITORY}\") | select(.updated_at >= \"${cutoff}\") | \"pr-\(.number)\""
+              gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" \
+                --jq ".[] | select(.draft == true) | select(.head.repo.full_name == \"${GITHUB_REPOSITORY}\") | \"pr-\(.number)\""
+            } | awk 'NF && !seen[$0]++'
+          )
+
+          if [ "${#preview_names[@]}" -eq 0 ]; then
+            echo "没有需要清理的预览"
+            exit 0
+          fi
+
+          failed=0
+          for preview_name in "${preview_names[@]}"; do
+            log_file="$RUNNER_TEMP/preview-delete-${preview_name}.log"
+            if npx --yes "wrangler@${WRANGLER_VERSION}" preview delete \
+                --name "$preview_name" \
+                --skip-confirmation \
+                --worker-name "$WORKER_NAME" > "$log_file" 2>&1; then
+              echo "已删除预览 ${preview_name}"
+            else
+              status=$?
+              if grep -q '\[code: 10025\]' "$log_file"; then
+                echo "预览 ${preview_name} 不存在，视为已下线"
+              else
+                cat "$log_file"
+                echo "::error::删除预览 ${preview_name} 失败"
+                failed=1
+                exit_status=$status
+              fi
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            exit "${exit_status:-1}"
+          fi

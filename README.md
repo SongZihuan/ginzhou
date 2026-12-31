@@ -129,7 +129,9 @@ SHA。
   `main`（不回退样例，缺少密钥直接失败），使用 Workers Previews 部署至
   `https://pr-<PR 号>-ginzhou.songzihuan.workers.dev`（全站 `SITE_NOINDEX=1`，PR
   评论记录预览地址与内容仓短 SHA）。PR
-  关闭、合并或转回草稿时自动下线删除预览；外部 fork PR 不部署预览。
+  关闭、合并或转回草稿时自动下线删除预览；外部 fork PR 不部署预览。公开仓库默认
+  拦截 `pull_request_target`，因此下线不再依赖该事件。若冲突 PR 关闭时
+  `pull_request` 的 closed 未触发，默认分支上的定时任务会补删残留预览。
 - **`main` 固定预览（`.github/workflows/main-preview.yml`）**：固定预览规则为
   **代码仓 `main` + 内容仓 `origin/main` 最新 `v*` tag（含预发布，如
   `v0.1.1-rc.1`，按 SemVer 排序）**。推送到代码仓 `main` 分支或在 `main` 上触发
