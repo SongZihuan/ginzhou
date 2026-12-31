@@ -1,6 +1,6 @@
 import '@fontsource/roboto-mono/400.css';
 import '@fontsource/roboto-mono/700.css';
-import { Links, Meta, Outlet, Scripts } from 'react-router';
+import { Links, Meta, Outlet, Scripts, ScrollRestoration } from 'react-router';
 import './app.css';
 
 export const links = () => [
@@ -38,6 +38,7 @@ export default function Root() {
       </head>
       <body>
         <Outlet />
+        <ScrollRestoration />
         <Scripts />
       </body>
     </html>
