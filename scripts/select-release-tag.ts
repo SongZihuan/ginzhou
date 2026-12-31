@@ -21,6 +21,7 @@ export type SelectedTag = {
 export type SelectTagOptions = {
   readonly repoDir: string;
   readonly baseRef?: string;
+  readonly tag?: string;
 };
 
 export function parseFormalTag(tag: string): SemVer | null {
@@ -84,8 +85,36 @@ function toSelectedTag(repoDir: string, tag: string, sha: string): SelectedTag {
   return { tag, sha, shortSha };
 }
 
+function selectExplicitTag(
+  repoDir: string,
+  baseRef: string,
+  tag: string,
+): SelectedTag {
+  if (!parseFormalTag(tag)) {
+    throw new Error(`指定的 tag 不是合法的正式版本（形如 vX.Y.Z）：${tag}`);
+  }
+  const sha = resolveTagCommit(repoDir, tag);
+  if (!sha) {
+    throw new Error(`指定的正式 tag 不存在或未指向提交：${tag}`);
+  }
+  const onBase =
+    tryGit(repoDir, [
+      'merge-base',
+      '--is-ancestor',
+      sha,
+      `${baseRef}^{commit}`,
+    ]) !== null;
+  if (!onBase) {
+    throw new Error(`指定的正式 tag ${tag} 不在基准分支 ${baseRef} 历史上`);
+  }
+  return toSelectedTag(repoDir, tag, sha);
+}
+
 export function selectReleaseTag(options: SelectTagOptions): SelectedTag {
   const baseRef = resolveBaseRef(options.repoDir, options.baseRef);
+  if (options.tag !== undefined) {
+    return selectExplicitTag(options.repoDir, baseRef, options.tag);
+  }
 
   const candidates = runGit(options.repoDir, ['tag', '--merged', baseRef])
     .split('\n')
@@ -110,12 +139,14 @@ function runCli(): void {
     options: {
       repo: { type: 'string', default: '.' },
       'base-ref': { type: 'string' },
+      tag: { type: 'string' },
       'github-output': { type: 'string' },
     },
   });
   const selected = selectReleaseTag({
     repoDir: resolve(values.repo),
     baseRef: values['base-ref'],
+    tag: values.tag,
   });
   if (values['github-output']) {
     const lines = [

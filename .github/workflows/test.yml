@@ -8,6 +8,11 @@ on:
     branches: [main]
   workflow_call:
     inputs:
+      code-ref:
+        description: 代码仓检出目标（默认使用触发提交 github.sha）
+        required: false
+        type: string
+        default: ""
       content-ref:
         description: 内容仓检出目标（分支、tag 或完整提交 SHA）
         required: false
@@ -49,8 +54,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-          # 锁定触发提交。发布流程复用本工作流时，避免 tag 被移动后测到另一个提交。
-          ref: ${{ github.sha }}
+          # 锁定触发提交或调用方指定的代码提交。发布流程复用本工作流时，避免 tag 被移动后测到另一个提交。
+          ref: ${{ inputs.code-ref || github.sha }}
       - name: 检出内容目录
         id: content
         uses: ./.github/actions/checkout-content
