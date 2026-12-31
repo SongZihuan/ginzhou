@@ -301,13 +301,19 @@ export function sortAndLinkPosts(posts: readonly ParsedPost[]): CompiledPost[] {
       );
       return dateDiff !== 0 ? dateDiff : left.slug.localeCompare(right.slug);
     });
-  return published.map((post, index) => ({
-    ...post.summary,
-    html: post.html,
-    toc: post.toc,
-    prev: toNavLink(published[index - 1]),
-    next: toNavLink(published[index + 1]),
-  }));
+  const lastIndex = published.length - 1;
+  return published.map((post, index) => {
+    const canCycle = published.length >= 2;
+    const prevIndex = index === 0 ? lastIndex : index - 1;
+    const nextIndex = index === lastIndex ? 0 : index + 1;
+    return {
+      ...post.summary,
+      html: post.html,
+      toc: post.toc,
+      prev: canCycle ? toNavLink(published[prevIndex]) : null,
+      next: canCycle ? toNavLink(published[nextIndex]) : null,
+    };
+  });
 }
 
 function assertContained(root: string, target: string): string {

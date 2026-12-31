@@ -87,12 +87,79 @@ describe('parsePostSource & sortAndLinkPosts', () => {
     assert.equal(sorted[0]?.slug, 'beta');
     assert.equal(sorted[0]?.category, '小说');
     assert.deepEqual(sorted[0]?.previewParagraphs, ['正文乙。']);
-    assert.equal(sorted[0]?.prev, null);
+    assert.equal(sorted[0]?.prev?.slug, 'alpha');
     assert.equal(sorted[0]?.next?.slug, 'alpha');
     assert.deepEqual(sorted[0]?.aliases, ['b1']);
     assert.equal(sorted[1]?.slug, 'alpha');
     assert.equal(sorted[1]?.prev?.slug, 'beta');
-    assert.equal(sorted[1]?.next, null);
+    assert.equal(sorted[1]?.next?.slug, 'beta');
+  });
+
+  it('cycles prev/next across the first and last published posts', () => {
+    const newest = parsePostSource(
+      'newest',
+      '---\ntitle: 新\npublishedAt: 2026-03-01\n---\n\n新。',
+    );
+    const middle = parsePostSource(
+      'middle',
+      '---\ntitle: 中\npublishedAt: 2026-02-01\n---\n\n中。',
+    );
+    const oldest = parsePostSource(
+      'oldest',
+      '---\ntitle: 旧\npublishedAt: 2026-01-01\n---\n\n旧。',
+    );
+    const draft = parsePostSource(
+      'draft-post',
+      '---\ntitle: 草稿\npublishedAt: 2026-04-01\ndraft: true\n---\n\n草稿。',
+    );
+
+    const sorted = sortAndLinkPosts([oldest, draft, newest, middle]);
+    assert.deepEqual(
+      sorted.map((post) => post.slug),
+      ['newest', 'middle', 'oldest'],
+    );
+    assert.equal(sorted[0]?.prev?.slug, 'oldest');
+    assert.equal(sorted[0]?.next?.slug, 'middle');
+    assert.equal(sorted[1]?.prev?.slug, 'newest');
+    assert.equal(sorted[1]?.next?.slug, 'oldest');
+    assert.equal(sorted[2]?.prev?.slug, 'middle');
+    assert.equal(sorted[2]?.next?.slug, 'newest');
+  });
+
+  it('omits prev/next when only one post is published', () => {
+    const only = parsePostSource(
+      'only-post',
+      '---\ntitle: 唯一\npublishedAt: 2026-01-01\n---\n\n唯一。',
+    );
+    const draft = parsePostSource(
+      'hidden-draft',
+      '---\ntitle: 草稿\npublishedAt: 2026-02-01\ndraft: true\n---\n\n草稿。',
+    );
+
+    const sorted = sortAndLinkPosts([only, draft]);
+    assert.equal(sorted.length, 1);
+    assert.equal(sorted[0]?.slug, 'only-post');
+    assert.equal(sorted[0]?.prev, null);
+    assert.equal(sorted[0]?.next, null);
+  });
+
+  it('points two published posts at each other', () => {
+    const newer = parsePostSource(
+      'newer',
+      '---\ntitle: 较新\npublishedAt: 2026-02-01\n---\n\n较新。',
+    );
+    const older = parsePostSource(
+      'older',
+      '---\ntitle: 较旧\npublishedAt: 2026-01-01\n---\n\n较旧。',
+    );
+
+    const sorted = sortAndLinkPosts([older, newer]);
+    assert.equal(sorted[0]?.slug, 'newer');
+    assert.equal(sorted[0]?.prev?.slug, 'older');
+    assert.equal(sorted[0]?.next?.slug, 'older');
+    assert.equal(sorted[1]?.slug, 'older');
+    assert.equal(sorted[1]?.prev?.slug, 'newer');
+    assert.equal(sorted[1]?.next?.slug, 'newer');
   });
 
   it('rejects invalid slugs and frontmatter', () => {
@@ -181,10 +248,10 @@ describe('compileContent', () => {
       const [newer, older] = result.posts;
       assert.equal(newer?.slug, 'paper-lantern');
       assert.equal(older?.slug, 'midnight-ferry');
-      assert.equal(newer?.prev, null);
+      assert.equal(newer?.prev?.slug, 'midnight-ferry');
       assert.equal(newer?.next?.slug, 'midnight-ferry');
       assert.equal(older?.prev?.slug, 'paper-lantern');
-      assert.equal(older?.next, null);
+      assert.equal(older?.next?.slug, 'paper-lantern');
       assert.deepEqual(newer?.aliases, ['lantern-old']);
       assert.deepEqual(older?.aliases, ['ferry-v1']);
 

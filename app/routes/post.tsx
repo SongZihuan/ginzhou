@@ -79,6 +79,33 @@ function PostNotFound() {
   );
 }
 
+function PostNeighbors(props: {
+  readonly prev: { readonly slug: string; readonly title: string } | null;
+  readonly next: { readonly slug: string; readonly title: string } | null;
+}) {
+  if (!props.prev && !props.next) return null;
+  return (
+    <nav className="post-neighbors" aria-label="相邻文章">
+      {props.prev ? (
+        <div className="neighbor-item neighbor-prev">
+          <span className="neighbor-label">上一篇</span>
+          <Link to={`/p/${props.prev.slug}`}>{props.prev.title}</Link>
+        </div>
+      ) : (
+        <div className="neighbor-item" />
+      )}
+      {props.next ? (
+        <div className="neighbor-item neighbor-next">
+          <span className="neighbor-label">下一篇</span>
+          <Link to={`/p/${props.next.slug}`}>{props.next.title}</Link>
+        </div>
+      ) : (
+        <div className="neighbor-item" />
+      )}
+    </nav>
+  );
+}
+
 function PostUpdated(props: {
   readonly updatedAt?: string;
   readonly publishedAt: string;
@@ -140,24 +167,7 @@ export default function PostPage({ loaderData }: Route.ComponentProps) {
           />
         </article>
 
-        <nav className="post-neighbors" aria-label="相邻文章">
-          {post.prev ? (
-            <div className="neighbor-item neighbor-prev">
-              <span className="neighbor-label">上一篇</span>
-              <Link to={`/p/${post.prev.slug}`}>{post.prev.title}</Link>
-            </div>
-          ) : (
-            <div className="neighbor-item" />
-          )}
-          {post.next ? (
-            <div className="neighbor-item neighbor-next">
-              <span className="neighbor-label">下一篇</span>
-              <Link to={`/p/${post.next.slug}`}>{post.next.title}</Link>
-            </div>
-          ) : (
-            <div className="neighbor-item" />
-          )}
-        </nav>
+        <PostNeighbors prev={post.prev} next={post.next} />
 
         <p className="article-back-bottom">
           <Link to="/">← 返回首页</Link>
