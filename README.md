@@ -11,8 +11,9 @@ HTML、目录（TOC）与阅读统计，浏览器端 **0 KB** Markdown/代码高
 
 ```bash
 pnpm install
-pnpm run dev            # 本地开发（自动编译 content/）
-pnpm run check          # Biome 检查 + TypeScript 类型检查
+export GINZHOU_CONTENT_DIR=../ginzhou-content # 或 tests/fixtures/sample-content
+pnpm run dev            # 本地开发（自动编译内容目录）
+pnpm run check          # Biome 检查 + TypeScript 类型检查 + 仓库防护检查
 pnpm test               # 运行单元测试
 pnpm run build          # 构建并预渲染全站静态产物到 build/client/
 pnpm run preview        # 使用 wrangler dev 本地预览静态产物
@@ -21,7 +22,7 @@ pnpm run deploy:dry-run # 校验 Cloudflare 部署配置
 
 ## 新增或修改文章
 
-1. 在 `content/posts/<slug>/` 下创建 `index.md`（`<slug>`
+1. 在内容目录的 `posts/<slug>/` 下创建 `index.md`（`<slug>`
    仅使用小写字母、数字和连字符，最终 URL 为 `/p/<slug>`）。
 2. 如需配图或封面，将图片放在同一目录，使用相对路径引用（如
    `./cover.png`），构建期会自动复制到 `public/p/<slug>/`。
@@ -42,17 +43,23 @@ aliases: # 可选：旧链接 301 重定向到 /p/<slug>
 ---
 ```
 
-4. 站点名称、标语、导航链接、默认域名等维护在 `content/site.yml`。
+4. 站点名称、标语、导航链接、默认域名等维护在内容目录的 `site.yml`。
 
-### 外部内容目录（过渡说明）
+### 本地内容目录（`GINZHOU_CONTENT_DIR`）
 
-站点内容正在分批迁往独立内容仓 `ginzhou-content`。过渡期内，未设置环境变量
-`GINZHOU_CONTENT_DIR` 时仍读取仓库内 `content/`；设置该变量后，编译脚本会从指定
-外部目录读取内容（目录结构与 `content/` 一致，须包含 `site.yml` 与 `posts/`），
-相对路径以仓库根目录为准。若变量已设置但为空或目录无效，内容构建将直接报错并非
-零退出。
+站点真实内容已迁往独立私有内容仓 `ginzhou-content`，本代码仓不再包含
+`content/`。构建或本地开发前必须设置环境变量 `GINZHOU_CONTENT_DIR`（相对路径以
+仓库根目录为准，目录须包含 `site.yml` 与 `posts/`）。未设置、为空或目录无效时，
+内容构建会直接报错并非零退出。
 
-可使用仓库自带的虚构样例目录验证外部内容构建与全站检查（不包含任何真实文章）：
+有权限访问私有内容仓时，将其克隆到本仓库同级目录后运行：
+
+```bash
+GINZHOU_CONTENT_DIR=../ginzhou-content pnpm run verify
+```
+
+无私有内容仓权限时，可使用仓库自带的虚构样例目录验证构建与全站检查（不包含任何
+真实文章）：
 
 ```bash
 GINZHOU_CONTENT_DIR=tests/fixtures/sample-content pnpm run verify
@@ -65,9 +72,9 @@ GINZHOU_CONTENT_DIR=tests/fixtures/sample-content pnpm run verify
 
 支持构建期环境变量：
 
-- `GINZHOU_CONTENT_DIR`：指定外部内容目录（相对路径以仓库根目录为准）。过渡期
-  未设置时默认读取 `content/`；一旦设置但目录无效（为空、不存在、缺少 `site.yml`
-  或 `posts/`），内容构建直接失败退出。
+- `GINZHOU_CONTENT_DIR`：必填，指定外部内容目录（相对路径以仓库根目录为准）。
+  未设置、为空或目录无效（不存在、缺少 `site.yml` 或 `posts/`）时，内容构建直接
+  失败退出。
 - `SITE_URL`：覆盖 `site.yml` 中的 `url`（canonical、`sitemap.xml`、`feed.xml`、
   `robots.txt` 与 OG 标签均使用该值）。
 - `SITE_NOINDEX`：设为 `1` 或 `true` 时（适合预览环境），全部页面输出
@@ -92,7 +99,6 @@ pnpm run deploy:dry-run
 
 本项目源代码以 [MIT License](LICENSE) 开源。
 
-`content/posts/`
-下的所有原创文章（小说、散文等）、站点品牌名称（「青轴志」/「青轴」），以及
+独立内容仓及历史提交中的原创文章（小说、散文等）、站点品牌名称（「青轴志」/「青轴」），以及
 `public/` 下的头像、图标与 OG 分享图等媒体素材，均保留所有权利（All Rights
 Reserved），不包含在 MIT 授权范围内，未经许可不得转载或商用。

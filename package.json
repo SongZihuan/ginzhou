@@ -24,8 +24,9 @@
     "typecheck": "run-s -ln typecheck:*",
     "biome": "biome check .",
     "biome:fix": "biome check --write .",
+    "check:repo": "node scripts/check-no-tracked-content.ts",
     "deploy:dry-run": "wrangler deploy --dry-run",
-    "check": "run-s -ln biome typecheck",
+    "check": "run-s -ln biome typecheck check:repo",
     "verify": "run-s -ln check test build deploy:dry-run"
   },
   "dependencies": {
