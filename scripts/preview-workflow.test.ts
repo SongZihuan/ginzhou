@@ -6,6 +6,7 @@ import { parse } from 'yaml';
 
 type WorkflowJob = {
   readonly if?: string;
+  readonly needs?: string | readonly string[];
   readonly concurrency?: {
     readonly group?: string;
     readonly 'cancel-in-progress'?: boolean;
@@ -50,8 +51,22 @@ describe('preview workflow', () => {
       false,
     );
 
+    const listStale = workflow.jobs?.['list-stale'];
+    assert.ok(listStale?.if?.includes("github.ref == 'refs/heads/main'"));
+    assert.equal(
+      listStale?.steps?.some((step) =>
+        step.uses?.startsWith('actions/checkout'),
+      ),
+      false,
+    );
+    assert.ok(listStale?.steps?.some((step) => step.run?.includes('gh api')));
+    assert.equal(
+      listStale?.steps?.some((step) => step.run?.includes('mapfile')),
+      false,
+    );
+
     const stale = workflow.jobs?.['cleanup-stale'];
-    assert.ok(stale?.if?.includes("github.ref == 'refs/heads/main'"));
+    assert.equal(stale?.needs, 'list-stale');
     assert.equal(
       stale?.steps?.some((step) => step.uses?.startsWith('actions/checkout')),
       false,
@@ -59,13 +74,18 @@ describe('preview workflow', () => {
     assert.ok(
       stale?.steps?.some((step) => step.run?.includes('preview delete')),
     );
+    assert.ok(stale?.steps?.some((step) => step.run?.includes('gh api')));
   });
 
   it('keeps preview concurrency queued without cancel-in-progress', () => {
-    for (const jobName of ['deploy', 'cleanup'] as const) {
+    for (const jobName of ['deploy', 'cleanup', 'cleanup-stale'] as const) {
       const concurrency = workflow.jobs?.[jobName]?.concurrency;
       assert.equal(concurrency?.['cancel-in-progress'], false);
       assert.equal(concurrency?.queue, 'max');
     }
+    assert.match(
+      workflow.jobs?.['cleanup-stale']?.concurrency?.group ?? '',
+      /^preview-pr-.*matrix\.pr/,
+    );
   });
 });
