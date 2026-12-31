@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -179,6 +185,27 @@ describe('check-no-tracked-content', () => {
       git(repoDir, ['add', 'content/site.yml']);
 
       const bad = spawnSync(process.execPath, [guardScript, repoDir], {
+        env: createCleanGitEnv(),
+        encoding: 'utf8',
+      });
+      assert.notEqual(bad.status, 0);
+      assert.match(bad.stderr, /检测到禁止提交到代码仓的目录或产物/);
+      assert.match(bad.stderr, /content\/site\.yml/);
+    });
+  });
+
+  it('still runs CLI when invoked via a symlink path', () => {
+    withTempDir((tmp) => {
+      const linkPath = join(tmp, 'guard-link.ts');
+      symlinkSync(guardScript, linkPath);
+
+      const repoDir = join(tmp, 'repo');
+      mkdirSync(repoDir, { recursive: true });
+      git(repoDir, ['init', '-b', 'main']);
+      writeRepoFile(repoDir, 'content/site.yml', 'name: 示例\n');
+      git(repoDir, ['add', 'content/site.yml']);
+
+      const bad = spawnSync(process.execPath, [linkPath, repoDir], {
         env: createCleanGitEnv(),
         encoding: 'utf8',
       });
