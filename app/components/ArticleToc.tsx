@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import type { TocEntry } from '../../scripts/content/types.ts';
 
 function useActiveHeading(entries: readonly TocEntry[]): string | null {
@@ -43,12 +44,12 @@ function TocList(props: {
           key={entry.id}
           className={entry.depth === 3 ? 'toc-item toc-item-sub' : 'toc-item'}
         >
-          <a
-            href={`#${entry.id}`}
+          <Link
+            to={`#${entry.id}`}
             aria-current={props.activeId === entry.id ? 'location' : undefined}
           >
             {entry.text}
-          </a>
+          </Link>
         </li>
       ))}
     </ol>
