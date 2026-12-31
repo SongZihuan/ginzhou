@@ -30,6 +30,8 @@ jobs:
     name: 代码检查和测试
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/test.yml
+    secrets:
+      CONTENT_DEPLOY_KEY: ${{ secrets.CONTENT_DEPLOY_KEY }}
 
   upload:
     name: 上传主分支预览版本
@@ -41,6 +43,13 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: 检出内容目录
+        id: content
+        uses: ./.github/actions/checkout-content
+        with:
+          deploy-key: ${{ secrets.CONTENT_DEPLOY_KEY }}
+          # 锁定与上方检查作业一致的内容仓提交，确保检查与上传使用同一内容版本。
+          ref: ${{ needs.test.outputs.content-sha }}
       - name: 设置 pnpm
         uses: pnpm/action-setup@v6
       - name: 设置 Node.js
@@ -61,6 +70,7 @@ jobs:
       - name: 上传版本到固定预览地址
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CONTENT_SHORT_SHA: ${{ steps.content.outputs.short-sha }}
           # versions upload 触发的构建读这两个变量：规范地址等全部用别名地址，全站禁止收录。
           SITE_URL: https://main-ginzhou.songzihuan.workers.dev
           SITE_NOINDEX: "1"
@@ -100,6 +110,7 @@ jobs:
             echo ''
             echo "- 预览地址：${alias_url}"
             echo "- 提交：\`${GITHUB_SHA}\`"
+            echo "- 内容仓提交：\`${CONTENT_SHORT_SHA}\`"
             echo "- 版本标签：\`main-${short_sha}\`"
             if [ -n "$version_id" ]; then
               echo "- Worker Version ID：\`${version_id}\`"

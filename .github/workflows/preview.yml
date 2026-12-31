@@ -81,6 +81,13 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: 检出内容目录
+        id: content
+        if: steps.state.outputs.proceed == 'true'
+        uses: ./.github/actions/checkout-content
+        with:
+          deploy-key: ${{ secrets.CONTENT_DEPLOY_KEY }}
+          ref: main
       - name: 设置 pnpm
         uses: pnpm/action-setup@v6
         if: steps.state.outputs.proceed == 'true'
@@ -180,6 +187,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PREVIEW_URL: ${{ steps.preview.outputs.url }}
           HEALTH: ${{ steps.health.outputs.result }}
+          CONTENT_SHORT_SHA: ${{ steps.content.outputs.short-sha }}
         run: |
           comment_id="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" |
             jq -rs --arg marker "$COMMENT_MARKER" \
@@ -191,6 +199,7 @@ jobs:
             '' \
             "- 预览地址：${PREVIEW_URL}" \
             "- 提交：\`${HEAD_SHA::7}\`" \
+            "- 内容仓提交：\`${CONTENT_SHORT_SHA}\`" \
             "- 探活（/）：${HEALTH}" \
             "- 更新时间：$(date -u '+%Y-%m-%d %H:%M:%S') UTC")"
 
