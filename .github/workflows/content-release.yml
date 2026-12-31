@@ -1,0 +1,184 @@
+# 手动触发仅更新内容的生产发布：要求从 main 分支触发，锁定代码仓最新正式 v* tag
+# 与内容仓正式 vX.Y.Z tag（可选指定，否则取最新），校验代码支持外部内容目录，
+# 复用 test.yml 完成检查与构建后通过 production environment 执行 wrangler deploy。
+name: 仅更新内容发布生产
+
+on:
+  workflow_dispatch:
+    inputs:
+      content-tag:
+        description: 内容仓正式 tag（形如 vX.Y.Z，留空则使用内容仓 main 最新正式 tag）
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  resolve:
+    name: 校验分支并选择发布版本
+    runs-on: ubuntu-latest
+    outputs:
+      code-tag: ${{ steps.code-version.outputs.tag }}
+      code-sha: ${{ steps.code-version.outputs.sha }}
+      code-short-sha: ${{ steps.code-version.outputs.short-sha }}
+      content-tag: ${{ steps.content-version.outputs.tag }}
+      content-sha: ${{ steps.content-version.outputs.sha }}
+      content-short-sha: ${{ steps.content-version.outputs.short-sha }}
+    steps:
+      - name: 确认从 main 分支触发
+        run: |
+          if [ "$GITHUB_REF" != 'refs/heads/main' ]; then
+            echo "::error::仅允许从 main 分支触发内容发布（当前：${GITHUB_REF}）"
+            exit 1
+          fi
+      - name: 检出代码仓库
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+          ref: ${{ github.sha }}
+      - name: 设置 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: 选择代码仓最新正式 tag
+        id: code-version
+        run: |
+          node scripts/select-release-tag.ts \
+            --repo . \
+            --base-ref origin/main \
+            --github-output "$GITHUB_OUTPUT"
+      - name: 校验生产代码支持外部内容目录
+        env:
+          CODE_TAG: ${{ steps.code-version.outputs.tag }}
+          CODE_SHA: ${{ steps.code-version.outputs.sha }}
+          CODE_SHORT_SHA: ${{ steps.code-version.outputs.short-sha }}
+        run: |
+          set -euo pipefail
+          if ! git cat-file -e "${CODE_SHA}:.github/actions/checkout-content/action.yml" 2>/dev/null; then
+            echo "::error::生产代码 tag ${CODE_TAG} (${CODE_SHORT_SHA}) 缺少 .github/actions/checkout-content，不支持外部内容目录"
+            exit 1
+          fi
+          if ! git grep -q 'GINZHOU_CONTENT_DIR' "${CODE_SHA}" -- 'scripts/build-content.ts' 'scripts/content/' ':!*.test.ts'; then
+            echo "::error::生产代码 tag ${CODE_TAG} (${CODE_SHORT_SHA}) 的编译器不支持 GINZHOU_CONTENT_DIR"
+            exit 1
+          fi
+          echo "生产代码 tag ${CODE_TAG} (${CODE_SHORT_SHA}) 支持外部内容目录"
+      - name: 确认内容仓密钥
+        env:
+          HAS_CONTENT_DEPLOY_KEY: ${{ secrets.CONTENT_DEPLOY_KEY != '' }}
+        run: |
+          if [ "$HAS_CONTENT_DEPLOY_KEY" != 'true' ]; then
+            echo '::error::缺少仓库密钥 CONTENT_DEPLOY_KEY，无法拉取内容仓'
+            exit 1
+          fi
+      - name: 检出内容仓历史
+        uses: actions/checkout@v7
+        with:
+          repository: SongZihuan/ginzhou-content
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          ssh-key: ${{ secrets.CONTENT_DEPLOY_KEY }}
+          path: ginzhou-content
+          persist-credentials: false
+      - name: 选择并校验内容仓正式 tag
+        id: content-version
+        env:
+          REQUESTED_CONTENT_TAG: ${{ inputs.content-tag }}
+        run: |
+          set -euo pipefail
+          args=(--repo ginzhou-content --base-ref origin/main --github-output "$GITHUB_OUTPUT")
+          if [ -n "$REQUESTED_CONTENT_TAG" ]; then
+            args+=("--tag=${REQUESTED_CONTENT_TAG}")
+          fi
+          node scripts/select-release-tag.ts "${args[@]}"
+
+  test:
+    name: 代码检查和测试
+    needs: resolve
+    uses: ./.github/workflows/test.yml
+    with:
+      code-ref: ${{ needs.resolve.outputs.code-sha }}
+      content-ref: ${{ needs.resolve.outputs.content-sha }}
+    secrets:
+      CONTENT_DEPLOY_KEY: ${{ secrets.CONTENT_DEPLOY_KEY }}
+
+  deploy:
+    name: 部署生产
+    needs: [resolve, test]
+    runs-on: ubuntu-latest
+    # 生产部署使用 production environment 的密钥与保护规则。
+    environment: production
+    steps:
+      - name: 检出生产代码
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.code-sha }}
+      - name: 检出内容目录
+        id: content
+        uses: ./.github/actions/checkout-content
+        with:
+          deploy-key: ${{ secrets.CONTENT_DEPLOY_KEY }}
+          # 锁定与上方检查作业一致的内容仓提交，确保检查与生产发布使用同一内容版本。
+          ref: ${{ needs.test.outputs.content-sha }}
+      - name: 设置 pnpm
+        uses: pnpm/action-setup@v6
+      - name: 设置 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+      - name: 校验已发布文章数量
+        run: |
+          set -euo pipefail
+          pnpm run content:build
+          count="$(jq -r 'if type == "array" then length else 0 end' .generated/posts-index.json)"
+          if [ "$count" -lt 1 ]; then
+            echo '::error::内容仓缺少已发布文章，停止生产部署'
+            exit 1
+          fi
+          echo "已发布文章数量检查通过（共 ${count} 篇）"
+      - name: 确认 Cloudflare 账号
+        env:
+          HAS_CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          if [ "$HAS_CLOUDFLARE_ACCOUNT_ID" != 'true' ]; then
+            echo '::error::缺少仓库变量 CLOUDFLARE_ACCOUNT_ID'
+            exit 1
+          fi
+      - name: 部署到生产
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CODE_TAG: ${{ needs.resolve.outputs.code-tag }}
+          CODE_SHORT_SHA: ${{ needs.resolve.outputs.code-short-sha }}
+          CONTENT_TAG: ${{ needs.resolve.outputs.content-tag }}
+          CONTENT_SHORT_SHA: ${{ steps.content.outputs.short-sha }}
+        run: |
+          set -euo pipefail
+          pnpm exec wrangler deploy --env="" --message "content ${CONTENT_TAG} (${CODE_TAG})"
+          {
+            echo '## ginzhou 已按内容 tag 部署'
+            echo ''
+            echo "- 代码 tag：\`${CODE_TAG}\`"
+            echo "- 代码提交：\`${CODE_SHORT_SHA}\`"
+            echo "- 内容 tag：\`${CONTENT_TAG}\`"
+            echo "- 内容提交：\`${CONTENT_SHORT_SHA}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

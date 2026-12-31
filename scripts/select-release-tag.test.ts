@@ -203,4 +203,147 @@ describe('selectReleaseTag', () => {
       );
     });
   });
+
+  it('selects an explicit formal tag on main even when a higher tag exists', () => {
+    withTempRepo((repoDir) => {
+      const v01Sha = commitFile(repoDir, 'a.txt', '1\n');
+      git(repoDir, ['tag', 'v0.1.0']);
+
+      const v02Sha = commitFile(repoDir, 'a.txt', '2\n');
+      git(repoDir, ['tag', '-a', 'v0.2.0', '-m', 'release 0.2.0']);
+
+      commitFile(repoDir, 'a.txt', '3\n');
+      git(repoDir, ['tag', 'v1.0.0']);
+
+      const light = selectReleaseTag({
+        repoDir,
+        baseRef: 'main',
+        tag: 'v0.1.0',
+      });
+      assert.equal(light.tag, 'v0.1.0');
+      assert.equal(light.sha, v01Sha);
+      assert.equal(light.shortSha, v01Sha.slice(0, 7));
+
+      const annotated = selectReleaseTag({
+        repoDir,
+        baseRef: 'main',
+        tag: 'v0.2.0',
+      });
+      assert.equal(annotated.tag, 'v0.2.0');
+      assert.equal(annotated.sha, v02Sha);
+      assert.equal(annotated.shortSha, v02Sha.slice(0, 7));
+    });
+  });
+
+  it('rejects explicit invalid, missing, or off-main tags', () => {
+    withTempRepo((repoDir) => {
+      commitFile(repoDir, 'a.txt', '1\n');
+      git(repoDir, ['tag', 'v0.1.0']);
+      git(repoDir, ['tag', 'v1.0.0-rc.1']);
+
+      git(repoDir, ['checkout', '-b', 'side']);
+      commitFile(repoDir, 'b.txt', 'side\n');
+      git(repoDir, ['tag', 'v2.0.0']);
+      git(repoDir, ['checkout', 'main']);
+
+      const invalidTags = [
+        '',
+        '   ',
+        'v1.0.0-rc.1',
+        'v01.0.0',
+        '1.0.0',
+        'main',
+        'v0.1.0; id',
+      ];
+      for (const tag of invalidTags) {
+        assert.throws(
+          () => selectReleaseTag({ repoDir, baseRef: 'main', tag }),
+          /不是合法的正式版本/,
+          `expected invalid tag error for ${JSON.stringify(tag)}`,
+        );
+      }
+
+      assert.throws(
+        () => selectReleaseTag({ repoDir, baseRef: 'main', tag: 'v9.9.9' }),
+        /不存在或未指向提交/,
+      );
+
+      assert.throws(
+        () => selectReleaseTag({ repoDir, baseRef: 'main', tag: 'v2.0.0' }),
+        /不在基准分支 main 历史上/,
+      );
+    });
+  });
+
+  it('supports --tag via CLI and rejects invalid, missing, empty, or off-main tags', () => {
+    withTempRepo((repoDir) => {
+      const v01Sha = commitFile(repoDir, 'a.txt', '1\n');
+      git(repoDir, ['tag', 'v0.1.0']);
+      commitFile(repoDir, 'a.txt', '2\n');
+      git(repoDir, ['tag', 'v0.2.0']);
+      git(repoDir, ['checkout', '-b', 'side']);
+      commitFile(repoDir, 'b.txt', 'side\n');
+      git(repoDir, ['tag', 'v2.0.0']);
+      git(repoDir, ['checkout', 'main']);
+
+      const outputFile = join(repoDir, 'github-output.txt');
+      const okEq = spawnSync(
+        process.execPath,
+        [
+          scriptPath,
+          '--repo',
+          repoDir,
+          '--base-ref',
+          'main',
+          '--tag=v0.1.0',
+          '--github-output',
+          outputFile,
+        ],
+        { encoding: 'utf8' },
+      );
+      assert.equal(okEq.status, 0);
+      assert.equal(
+        readFileSync(outputFile, 'utf8'),
+        `tag=v0.1.0\nsha=${v01Sha}\nshort-sha=${v01Sha.slice(0, 7)}\n`,
+      );
+
+      const outputFile2 = join(repoDir, 'github-output-2.txt');
+      const okSpace = spawnSync(
+        process.execPath,
+        [
+          scriptPath,
+          '--repo',
+          repoDir,
+          '--base-ref',
+          'main',
+          '--tag',
+          'v0.1.0',
+          '--github-output',
+          outputFile2,
+        ],
+        { encoding: 'utf8' },
+      );
+      assert.equal(okSpace.status, 0);
+      assert.equal(
+        readFileSync(outputFile2, 'utf8'),
+        `tag=v0.1.0\nsha=${v01Sha}\nshort-sha=${v01Sha.slice(0, 7)}\n`,
+      );
+
+      const cases: readonly [string, RegExp][] = [
+        ['--tag=', /不是合法的正式版本/],
+        ['--tag=v1.0.0-rc.1', /不是合法的正式版本/],
+        ['--tag=v9.9.9', /不存在或未指向提交/],
+        ['--tag=v2.0.0', /不在基准分支 main 历史上/],
+      ];
+      for (const [arg, pattern] of cases) {
+        const res = spawnSync(
+          process.execPath,
+          [scriptPath, '--repo', repoDir, '--base-ref', 'main', arg],
+          { encoding: 'utf8' },
+        );
+        assert.notEqual(res.status, 0, `expected failure for ${arg}`);
+        assert.match(res.stderr, pattern);
+      }
+    });
+  });
 });
