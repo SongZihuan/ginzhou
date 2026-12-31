@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -61,11 +62,23 @@ function runCli(): void {
   );
 }
 
-const isEntry =
-  process.argv[1] !== undefined &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+function canonicalPath(filePath: string): string {
+  const absolute = resolve(filePath);
+  try {
+    return realpathSync(absolute);
+  } catch {
+    return absolute;
+  }
+}
 
-if (isEntry) {
+function isDirectEntry(entryArg: string | undefined): boolean {
+  if (!entryArg) return false;
+  return (
+    canonicalPath(entryArg) === canonicalPath(fileURLToPath(import.meta.url))
+  );
+}
+
+if (isDirectEntry(process.argv[1])) {
   try {
     runCli();
   } catch (error) {
