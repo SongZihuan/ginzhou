@@ -1,0 +1,126 @@
+name: 检出内容目录
+description: >-
+  检出私有内容仓到 ginzhou-content/（或在外部 fork PR 缺少密钥时回退到样例内容），
+  校验目录结构并设置 GINZHOU_CONTENT_DIR，在运行摘要仅记录内容仓提交短 SHA。
+
+inputs:
+  deploy-key:
+    description: 内容仓只读 SSH Deploy Key
+    required: false
+    default: ""
+  repository:
+    description: 内容仓库名（owner/repo）
+    required: false
+    default: SongZihuan/ginzhou-content
+  ref:
+    description: 内容仓检出目标（分支、tag 或完整提交 SHA）
+    required: false
+    default: ""
+  allow-sample-fallback:
+    description: 仅在外部 fork PR 拿不到密钥时设为 true，允许回退到样例内容
+    required: false
+    default: "false"
+
+outputs:
+  source:
+    description: 实际内容来源（repo 或 sample）
+    value: ${{ steps.resolve.outputs.source }}
+  content-dir:
+    description: 设置到 GINZHOU_CONTENT_DIR 的绝对路径
+    value: ${{ steps.configure.outputs.content-dir }}
+  sha:
+    description: 内容仓完整提交 SHA（样例内容时为空）
+    value: ${{ steps.configure.outputs.sha }}
+  short-sha:
+    description: 内容仓提交短 SHA（样例内容时为空）
+    value: ${{ steps.configure.outputs.short-sha }}
+
+runs:
+  using: composite
+  steps:
+    - name: 确认内容来源
+      id: resolve
+      shell: bash
+      env:
+        HAS_DEPLOY_KEY: ${{ inputs.deploy-key != '' }}
+        ALLOW_SAMPLE_FALLBACK: ${{ inputs.allow-sample-fallback }}
+        CONTENT_REF: ${{ inputs.ref }}
+      run: |
+        set -euo pipefail
+        if [ "$HAS_DEPLOY_KEY" = 'true' ]; then
+          if [ -z "$CONTENT_REF" ]; then
+            echo '::error::缺少内容仓检出目标 ref'
+            exit 1
+          fi
+          echo 'source=repo' >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [ "$ALLOW_SAMPLE_FALLBACK" = 'true' ]; then
+          echo '::notice::外部 fork PR 无法访问 CONTENT_DEPLOY_KEY，回退到样例内容 tests/fixtures/sample-content'
+          echo 'source=sample' >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo '::error::缺少仓库密钥 CONTENT_DEPLOY_KEY，无法拉取内容仓'
+        exit 1
+
+    - name: 检出内容仓
+      if: steps.resolve.outputs.source == 'repo'
+      uses: actions/checkout@v7
+      with:
+        repository: ${{ inputs.repository }}
+        ref: ${{ inputs.ref }}
+        ssh-key: ${{ inputs.deploy-key }}
+        path: ginzhou-content
+        persist-credentials: false
+
+    - name: 校验并设置内容目录
+      id: configure
+      shell: bash
+      env:
+        CONTENT_SOURCE: ${{ steps.resolve.outputs.source }}
+        CONTENT_REF: ${{ inputs.ref }}
+      run: |
+        set -euo pipefail
+        if [ "$CONTENT_SOURCE" = 'sample' ]; then
+          content_dir="${GITHUB_WORKSPACE}/tests/fixtures/sample-content"
+          sha=''
+          short_sha=''
+        else
+          content_dir="${GITHUB_WORKSPACE}/ginzhou-content"
+          sha="$(git -C "$content_dir" rev-parse HEAD)"
+          short_sha="$(git -C "$content_dir" rev-parse --short=7 HEAD)"
+          if [[ "$CONTENT_REF" =~ ^[0-9a-f]{40}$ ]] && [ "$sha" != "$CONTENT_REF" ]; then
+            echo "::error::内容仓检出提交 ${sha} 与预期 ${CONTENT_REF} 不一致"
+            exit 1
+          fi
+        fi
+
+        if [ ! -f "${content_dir}/site.yml" ] || [ ! -d "${content_dir}/posts" ]; then
+          echo '::error::内容目录无效，缺少 site.yml 或 posts/'
+          exit 1
+        fi
+        first_post="$(find "${content_dir}/posts" -mindepth 2 -maxdepth 2 -type f -name 'index.md' -print -quit)"
+        if [ -z "$first_post" ]; then
+          echo '::error::内容目录无效，posts/ 下没有文章'
+          exit 1
+        fi
+
+        echo "GINZHOU_CONTENT_DIR=${content_dir}" >> "$GITHUB_ENV"
+        {
+          echo "content-dir=${content_dir}"
+          echo "sha=${sha}"
+          echo "short-sha=${short_sha}"
+        } >> "$GITHUB_OUTPUT"
+
+        if [ "$CONTENT_SOURCE" = 'repo' ]; then
+          echo "内容仓提交：${short_sha}"
+          {
+            echo "- 内容仓提交：\`${short_sha}\`"
+            echo ''
+          } >> "$GITHUB_STEP_SUMMARY"
+        else
+          {
+            echo '- 内容来源：样例内容（外部 fork PR）'
+            echo ''
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi

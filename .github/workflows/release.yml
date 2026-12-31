@@ -51,6 +51,8 @@ jobs:
     name: 代码检查和测试
     needs: on-main
     uses: ./.github/workflows/test.yml
+    secrets:
+      CONTENT_DEPLOY_KEY: ${{ secrets.CONTENT_DEPLOY_KEY }}
 
   deploy:
     name: 部署生产

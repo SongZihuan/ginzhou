@@ -7,6 +7,23 @@ on:
   pull_request:
     branches: [main]
   workflow_call:
+    inputs:
+      content-ref:
+        description: 内容仓检出目标（分支、tag 或完整提交 SHA）
+        required: false
+        type: string
+        default: main
+    secrets:
+      CONTENT_DEPLOY_KEY:
+        description: 内容仓只读 SSH Deploy Key
+        required: false
+    outputs:
+      content-sha:
+        description: 本次检查使用的内容仓完整提交 SHA（外部 fork 回退样例时为空）
+        value: ${{ jobs.test.outputs.content-sha }}
+      content-short-sha:
+        description: 本次检查使用的内容仓提交短 SHA（外部 fork 回退样例时为空）
+        value: ${{ jobs.test.outputs.content-short-sha }}
 
 permissions:
   contents: read
@@ -24,6 +41,9 @@ jobs:
     runs-on: ubuntu-latest
     # 正常几分钟内完成，超时视为卡住。
     timeout-minutes: 15
+    outputs:
+      content-sha: ${{ steps.content.outputs.sha }}
+      content-short-sha: ${{ steps.content.outputs.short-sha }}
     steps:
       - name: 检出代码仓库
         uses: actions/checkout@v7
@@ -31,6 +51,13 @@ jobs:
           persist-credentials: false
           # 锁定触发提交。发布流程复用本工作流时，避免 tag 被移动后测到另一个提交。
           ref: ${{ github.sha }}
+      - name: 检出内容目录
+        id: content
+        uses: ./.github/actions/checkout-content
+        with:
+          deploy-key: ${{ secrets.CONTENT_DEPLOY_KEY }}
+          ref: ${{ inputs.content-ref || 'main' }}
+          allow-sample-fallback: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - name: 设置 pnpm
         uses: pnpm/action-setup@v6
       - name: 设置 Node.js
